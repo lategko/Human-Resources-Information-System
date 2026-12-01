@@ -304,9 +304,6 @@
                                     <input type="date" name="effective_from" x-model="selectedEffectiveDate" @change="refreshDepartmentRoster()" required>
                                 </label>
                             </div>
-                            <label>Reason for assignment *
-                                <textarea name="reason" rows="2" maxlength="2000" required>{{ old('reason') }}</textarea>
-                            </label>
                             <div class="assignment-review" x-show="selectedDepartment" x-cloak>
                                 <b>Review affected employees (<span x-text="departmentRoster().length"></span>)</b>
                                 <p>Individual assignments remain in effect unless you explicitly select the confirmation below.</p>
@@ -376,9 +373,6 @@
                                 </label>
                                 <label>Effective date *
                                     <input type="date" name="effective_from" value="{{ old('effective_from', today()->toDateString()) }}" required>
-                                </label>
-                                <label>Reason for assignment *
-                                    <input name="reason" maxlength="2000" value="{{ old('reason') }}" required>
                                 </label>
                             </div>
                             <div class="table-wrap top-space">
@@ -451,9 +445,6 @@
                                     <input type="date" name="effective_from" value="{{ old('effective_from', today()->toDateString()) }}" required>
                                 </label>
                             </div>
-                            <label>Reason for reassignment *
-                                <textarea name="reason" rows="2" maxlength="2000" required>{{ old('reason') }}</textarea>
-                            </label>
                             <button class="button button-primary" type="submit" :disabled="!selectedEmployee" data-loading-text="Saving…">Save individual assignment</button>
                         </form>
                     </div>
@@ -464,7 +455,7 @@
                 <div class="panel-heading"><div><h2>Workplace assignment history</h2><p>Assignment events are retained and never removed when a workplace changes.</p></div></div>
                 <div class="table-wrap top-space">
                     <table>
-                        <thead><tr><th>EMPLOYEE</th><th>DEPARTMENT</th><th>PREVIOUS WORKPLACE</th><th>NEW WORKPLACE</th><th>TYPE</th><th>EFFECTIVE DATE</th><th>ASSIGNED BY</th><th>REASON</th></tr></thead>
+                        <thead><tr><th>EMPLOYEE</th><th>DEPARTMENT</th><th>PREVIOUS WORKPLACE</th><th>NEW WORKPLACE</th><th>TYPE</th><th>EFFECTIVE DATE</th><th>ASSIGNED BY</th></tr></thead>
                         <tbody>
                         @forelse($assignmentHistory as $history)
                             <tr>
@@ -475,10 +466,9 @@
                                 <td>{{ ucfirst($history->assignment_type) }}</td>
                                 <td>{{ $history->effective_date->format('M j, Y') }}</td>
                                 <td>{{ $history->assignedBy?->name ?? '—' }}<small>{{ $history->created_at->format('M j, Y g:i A') }}</small></td>
-                                <td>{{ $history->reason }}</td>
                             </tr>
                         @empty
-                            <tr><td colspan="8" class="empty-note">No workplace assignment history.</td></tr>
+                            <tr><td colspan="7" class="empty-note">No workplace assignment history.</td></tr>
                         @endforelse
                         </tbody>
                     </table>

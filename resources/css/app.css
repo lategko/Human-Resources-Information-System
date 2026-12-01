@@ -11776,6 +11776,628 @@ html[data-theme="dark"] .swal2-popup .swal2-loader {
     }
 }
 
+/* Leave Policy Management */
+.leave-policy-heading {
+    align-items: center;
+}
+.leave-policy-status {
+    margin-left: auto;
+    border-radius: 999px;
+    white-space: nowrap;
+}
+.leave-policy-layout {
+    display: grid;
+    grid-template-columns: 236px minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+}
+.leave-policy-sidebar {
+    position: sticky;
+    top: 76px;
+    max-height: calc(100vh - 96px);
+    overflow: hidden;
+    border: 1px solid #dde6ed;
+    border-radius: 12px;
+    background: #fff;
+}
+.leave-policy-sidebar-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 14px 12px;
+    border-bottom: 1px solid #edf1f4;
+}
+.leave-policy-sidebar-heading b {
+    color: #26384a;
+    font-size: 12px;
+}
+.leave-policy-sidebar-heading span {
+    color: #7b8995;
+    font-size: 10px;
+}
+.leave-policy-nav {
+    max-height: calc(100vh - 150px);
+    padding: 6px;
+    overflow-y: auto;
+}
+.leave-policy-nav a {
+    display: grid;
+    grid-template-columns: 8px minmax(0, 1fr) 14px;
+    align-items: center;
+    gap: 9px;
+    min-height: 52px;
+    padding: 7px 8px;
+    border-radius: 8px;
+    color: #536476;
+}
+.leave-policy-nav a:hover {
+    background: #f4f7fa;
+    color: #1f3f5b;
+}
+.leave-policy-nav a.active {
+    background: #edf6fa;
+    box-shadow: inset 3px 0 0 #168fcb;
+    color: #1554a5;
+}
+.leave-policy-nav a > svg {
+    width: 14px;
+    height: 14px;
+    color: #94a3b1;
+}
+.policy-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #b4bec6;
+}
+.policy-dot.active {
+    background: #2aa66b;
+    box-shadow: 0 0 0 3px rgb(42 166 107 / 10%);
+}
+.leave-policy-nav-copy {
+    min-width: 0;
+}
+.leave-policy-nav-copy b,
+.leave-policy-nav-copy small {
+    display: block;
+}
+.leave-policy-nav-copy b {
+    overflow: hidden;
+    font-size: 11px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.leave-policy-nav-copy small {
+    margin-top: 2px;
+    color: #8795a1;
+    font-size: 9px;
+}
+.leave-policy-main {
+    min-width: 0;
+}
+.leave-policy-form {
+    display: grid;
+    gap: 12px;
+}
+.leave-policy-section {
+    padding: 16px;
+    border: 1px solid #dde6ed;
+    border-radius: 12px;
+    background: #fff;
+}
+.leave-policy-section-heading {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+.leave-policy-section-heading.document-heading {
+    align-items: center;
+}
+.leave-policy-section-heading.document-heading > .button {
+    margin-left: auto;
+}
+.leave-policy-section-icon {
+    display: grid;
+    width: 34px;
+    height: 34px;
+    flex: 0 0 34px;
+    place-items: center;
+    border-radius: 8px;
+    background: #edf6fa;
+    color: #168fcb;
+}
+.leave-policy-section-icon svg {
+    width: 17px;
+    height: 17px;
+}
+.leave-policy-section-heading h2 {
+    margin: 0;
+    color: #26384a;
+    font-size: 14px;
+}
+.leave-policy-section-heading p {
+    margin: 3px 0 0;
+    color: #7b8995;
+    font-size: 11px;
+}
+.leave-policy-grid {
+    display: grid;
+    gap: 12px;
+}
+.leave-policy-grid.three-columns {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.leave-policy-grid label,
+.leave-policy-grid .leave-policy-status-control {
+    min-width: 0;
+    color: #536476;
+    font-size: 11px;
+}
+.leave-policy-grid label > span:first-child {
+    display: block;
+    margin-bottom: 5px;
+    color: #536476;
+    font-weight: 600;
+}
+.leave-policy-grid input,
+.leave-policy-grid select,
+.leave-policy-grid textarea {
+    width: 100%;
+}
+.leave-policy-grid input[readonly] {
+    background: #f3f6f8;
+    color: #71808d;
+}
+.leave-policy-grid .field-span {
+    grid-column: 1 / -1;
+}
+.number-with-unit {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    border: 1px solid #cad5de;
+    border-radius: 7px;
+    background: #fff;
+}
+.number-with-unit input {
+    border: 0 !important;
+    background: transparent !important;
+}
+.number-with-unit small {
+    padding-right: 9px;
+    color: #8795a1;
+    font-size: 9px;
+    white-space: nowrap;
+}
+.toggle-row {
+    display: flex;
+    min-height: 38px;
+    align-items: center;
+    gap: 8px;
+}
+.toggle-row b {
+    color: #536476;
+    font-size: 10px;
+}
+.toggle-input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+}
+.toggle-track {
+    position: relative;
+    width: 38px;
+    height: 22px;
+    flex: 0 0 38px;
+    border-radius: 999px;
+    background: #c4cdd4;
+    transition: background 160ms ease;
+}
+.toggle-track span {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 4px rgb(16 24 40 / 18%);
+    transition: transform 160ms ease;
+}
+.toggle-input:checked + .toggle-track {
+    background: #168fcb;
+}
+.toggle-input:checked + .toggle-track span {
+    transform: translateX(16px);
+}
+.leave-policy-toggles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 12px;
+}
+.setting-toggle-card {
+    display: flex;
+    min-height: 58px;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 9px 10px;
+    border: 1px solid #e3eaef;
+    border-radius: 8px;
+    background: #fbfcfd;
+}
+.setting-toggle-card input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    margin-top: 2px;
+    accent-color: #168fcb;
+}
+.setting-toggle-card span {
+    min-width: 0;
+}
+.setting-toggle-card b,
+.setting-toggle-card small {
+    display: block;
+}
+.setting-toggle-card b {
+    color: #405366;
+    font-size: 11px;
+}
+.setting-toggle-card small {
+    margin-top: 2px;
+    color: #7b8995;
+    font-size: 9px;
+}
+.leave-policy-inline-toggle {
+    display: block;
+}
+.document-policy-list {
+    display: grid;
+    gap: 7px;
+}
+.document-policy-row {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr) 154px 34px;
+    align-items: end;
+    gap: 9px;
+    padding: 8px;
+    border: 1px solid #e3eaef;
+    border-radius: 8px;
+}
+.document-policy-drag {
+    display: grid;
+    width: 28px;
+    height: 34px;
+    place-items: center;
+    color: #98a5af;
+}
+.document-policy-drag svg {
+    width: 16px;
+    height: 16px;
+}
+.document-policy-row label {
+    min-width: 0;
+}
+.document-policy-row label > span:first-child {
+    display: block;
+    margin-bottom: 4px;
+    color: #536476;
+    font-size: 10px;
+    font-weight: 600;
+}
+.document-policy-row input[type="text"] {
+    width: 100%;
+}
+.document-mandatory {
+    display: flex;
+    min-height: 38px;
+    align-items: center;
+    gap: 7px;
+}
+.document-mandatory input {
+    width: 15px;
+    height: 15px;
+    accent-color: #168fcb;
+}
+.document-mandatory b,
+.document-mandatory small {
+    display: block;
+}
+.document-mandatory b {
+    color: #405366;
+    font-size: 10px;
+}
+.document-mandatory small {
+    color: #8795a1;
+    font-size: 8px;
+}
+.document-remove {
+    display: grid;
+    width: 34px;
+    height: 34px;
+    place-items: center;
+    border: 1px solid #eddfe1;
+    border-radius: 7px;
+    background: #fff;
+    color: #b84a55;
+}
+.document-remove svg {
+    width: 15px;
+    height: 15px;
+}
+.leave-policy-empty {
+    padding: 18px;
+    border: 1px dashed #d3dde5;
+    border-radius: 8px;
+    color: #8795a1;
+    text-align: center;
+    font-size: 11px;
+}
+.leave-policy-advanced {
+    border: 1px solid #dde6ed;
+    border-radius: 10px;
+    background: #fff;
+}
+.leave-policy-advanced summary {
+    display: flex;
+    min-height: 48px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    color: #405366;
+    cursor: pointer;
+    list-style: none;
+}
+.leave-policy-advanced summary::-webkit-details-marker {
+    display: none;
+}
+.leave-policy-advanced summary > span {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.leave-policy-advanced summary svg {
+    width: 16px;
+    height: 16px;
+}
+.leave-policy-advanced-content {
+    padding: 0 14px 14px;
+}
+.leave-policy-advanced-content textarea {
+    width: 100%;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 10px;
+}
+.leave-policy-savebar {
+    position: sticky;
+    z-index: 5;
+    bottom: 10px;
+    display: flex;
+    min-height: 58px;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    padding: 9px 11px;
+    border: 1px solid #dde6ed;
+    border-radius: 11px;
+    background: rgb(255 255 255 / 96%);
+    box-shadow: 0 8px 24px rgb(37 64 85 / 10%);
+    backdrop-filter: blur(8px);
+}
+.leave-policy-unsaved,
+.leave-policy-saved {
+    margin-right: auto;
+    color: #a66b10;
+    font-size: 10px;
+}
+.leave-policy-unsaved {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+.leave-policy-unsaved svg {
+    width: 14px;
+    height: 14px;
+}
+.leave-policy-saved {
+    color: #71808d;
+}
+.leave-policy-empty-state {
+    text-align: center;
+}
+.leave-policy-empty-state svg {
+    width: 28px;
+    height: 28px;
+    color: #168fcb;
+}
+
+@media (max-width: 1060px) {
+    .leave-policy-layout {
+        grid-template-columns: 210px minmax(0, 1fr);
+    }
+    .leave-policy-grid.three-columns {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+@media (max-width: 760px) {
+    .leave-policy-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .leave-policy-sidebar {
+        position: static;
+        max-height: none;
+    }
+    .leave-policy-nav {
+        display: flex;
+        max-height: none;
+        padding: 6px;
+        overflow-x: auto;
+    }
+    .leave-policy-nav a {
+        min-width: 190px;
+    }
+    .leave-policy-toggles {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+@media (max-width: 600px) {
+    .leave-policy-heading {
+        align-items: flex-start;
+    }
+    .leave-policy-status {
+        display: none;
+    }
+    .leave-policy-grid.three-columns {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .leave-policy-section {
+        padding: 12px;
+    }
+    .leave-policy-section-heading.document-heading {
+        flex-wrap: wrap;
+    }
+    .leave-policy-section-heading.document-heading > .button {
+        width: 100%;
+        margin: 4px 0 0;
+    }
+    .document-policy-row {
+        grid-template-columns: 24px minmax(0, 1fr) 34px;
+        align-items: end;
+    }
+    .document-mandatory {
+        grid-column: 2;
+    }
+    .document-remove {
+        grid-column: 3;
+        grid-row: 1;
+    }
+    .leave-policy-savebar {
+        position: static;
+        flex-wrap: wrap;
+    }
+    .leave-policy-savebar .button {
+        width: 100%;
+    }
+    .leave-policy-unsaved,
+    .leave-policy-saved {
+        width: 100%;
+    }
+}
+
+/*
+ * Refined Lucide icon system.
+ * The same existing icons are given consistent optical sizing, rounded strokes,
+ * and restrained role-aware states instead of oversized or mismatched glyphs.
+ */
+.lucide {
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+}
+
+.app-shell .side-nav a {
+    min-height: 44px;
+    gap: 12px;
+    padding: 0 10px;
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: -0.005em;
+}
+
+.app-shell .side-nav a > svg {
+    flex-basis: 19px;
+    width: 19px;
+    height: 19px;
+    color: #abb5bd;
+    opacity: 0.96;
+    transition:
+        color 160ms ease,
+        opacity 160ms ease,
+        transform 160ms ease;
+}
+
+.app-shell .side-nav a:hover > svg {
+    color: #eef6fb;
+    transform: translateX(1px);
+}
+
+.app-shell .side-nav a.active {
+    background:
+        linear-gradient(90deg, rgb(54 197 217 / 10%), transparent 70%),
+        #414b54;
+    box-shadow:
+        inset 0 0 0 1px rgb(255 255 255 / 7%),
+        0 5px 16px rgb(5 12 18 / 8%);
+}
+
+.app-shell .side-nav a.active > svg {
+    color: #78d9e6;
+    opacity: 1;
+    filter: drop-shadow(0 1px 4px rgb(54 197 217 / 18%));
+}
+
+.app-shell .side-nav a.active::before {
+    height: 28px;
+    width: 3px;
+    background: #78d9e6;
+}
+
+.app-shell .nav-caption {
+    margin: 19px 10px 8px;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+}
+
+.app-shell .sidebar-account,
+.app-shell .logout-button,
+.app-shell .profile-dropdown a,
+.app-shell .profile-dropdown button {
+    font-weight: 500;
+}
+
+.app-shell .sidebar-account > svg,
+.app-shell .logout-button > svg,
+.app-shell .profile-dropdown a > svg,
+.app-shell .profile-dropdown button > svg,
+.app-shell .topbar-user > svg,
+.app-shell .topbar-date > svg {
+    width: 18px;
+    height: 18px;
+    opacity: 0.92;
+}
+
+.app-shell .button > svg,
+.app-shell .table-link > svg,
+.app-shell .sort-link > svg,
+.app-shell .icon-button > svg {
+    width: 16px;
+    height: 16px;
+}
+
+.app-shell .sidebar-account:hover > svg,
+.app-shell .logout-button:hover > svg,
+.app-shell .profile-dropdown a:hover > svg,
+.app-shell .profile-dropdown button:hover > svg {
+    color: #78d9e6;
+}
+
+@media (max-width: 600px) {
+    .app-shell .side-nav a {
+        min-height: 46px;
+        font-size: 13px;
+    }
+
+    .app-shell .side-nav a > svg {
+        flex-basis: 20px;
+        width: 20px;
+        height: 20px;
+    }
+}
+
 .email-verification-page {
     display: block;
     min-height: 100vh;

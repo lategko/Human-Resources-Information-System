@@ -4,9 +4,9 @@ import {
     createIcons, Activity, ArrowRight, ArrowUpDown, Bell, BriefcaseBusiness, Building2,
     CalendarClock, CalendarDays, ChartNoAxesCombined, ChartNoAxesColumnIncreasing, Check,
     ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleX, ClipboardCheck, Clock3,
-    ContactRound, CornerUpLeft, FileCheck2, FileClock, FilePlus2, FileSpreadsheet, Files, History,
+    ContactRound, CornerUpLeft, FileCheck2, FileClock, FilePlus2, FileSpreadsheet, FileText, Files, History, Info,
     KeyRound, Landmark, LayoutDashboard, ListChecks, ListFilter, LogOut, Menu, Moon, PanelLeftClose,
-    ReceiptText, Search, Settings2, ShieldCheck, Sun, UserRound, UserRoundCheck, UserRoundPen,
+    Plus, ReceiptText, Save, Search, Settings2, ShieldCheck, Sun, Trash2, UserRound, UserRoundCheck, UserRoundPen,
     UserRoundPlus, UserRoundX, Users, UsersRound, Wallet,
 } from 'lucide';
 import Chart from 'chart.js/auto';
@@ -601,9 +601,9 @@ createIcons({
         Activity, ArrowRight, ArrowUpDown, Bell, BriefcaseBusiness, Building2, CalendarDays,
         ChartNoAxesCombined, ChartNoAxesColumnIncreasing, Check, ChevronDown, ChevronRight,
         CalendarClock, CircleAlert, CircleCheck, CircleX, ClipboardCheck, Clock3,
-        ContactRound, CornerUpLeft, FileCheck2, FileClock, FilePlus2, FileSpreadsheet, Files, History,
+        ContactRound, CornerUpLeft, FileCheck2, FileClock, FilePlus2, FileSpreadsheet, FileText, Files, History, Info,
         KeyRound, Landmark, LayoutDashboard, ListChecks, ListFilter, LogOut, Menu, Moon, PanelLeftClose,
-        ReceiptText, Search, Settings2, ShieldCheck, Sun, UserRound, UserRoundCheck, UserRoundPen,
+        Plus, ReceiptText, Save, Search, Settings2, ShieldCheck, Sun, Trash2, UserRound, UserRoundCheck, UserRoundPen,
         UserRoundPlus, UserRoundX, Users, UsersRound, Wallet,
     },
 });

@@ -552,7 +552,9 @@ class HrisWorkflowTest extends TestCase
         ];
 
         $this->actingAs($employee->user)->post(route('leave.store'), $payload)->assertRedirect();
-        $this->post(route('leave.store'), $payload)->assertStatus(422);
+        $this->post(route('leave.store'), $payload)
+            ->assertRedirect()
+            ->assertSessionHasErrors('start_date');
         $this->assertDatabaseCount('leave_applications', 1);
     }
 
@@ -973,6 +975,56 @@ class HrisWorkflowTest extends TestCase
         $this->assertNull($application->alternate_decision_by);
         $this->assertNull($application->alternate_decision_action);
         $this->assertSame(1, $application->working_days);
+    }
+
+    public function test_resubmission_revalidates_annual_leave_entitlement(): void
+    {
+        $employeeUser = Employee::where('employee_no', 'TEST-0001')->firstOrFail()->user;
+        $employee = $employeeUser->employee;
+        $vacation = LeaveType::where('code', 'VACATION')->firstOrFail();
+        $vacation->update([
+            'rules' => [
+                'entitlement_period' => 'annual',
+                'annual_entitlement_days' => 1,
+                'entitlement_unit' => 'working_days',
+            ],
+        ]);
+
+        [$priorDate, $currentDate] = $this->nextTwoWorkingDays();
+        LeaveApplication::create([
+            'employee_id' => $employee->id,
+            'leave_type_id' => $vacation->id,
+            'status' => 'Approved',
+            'office_snapshot' => $employee->department->name,
+            'last_name_snapshot' => $employee->last_name,
+            'first_name_snapshot' => $employee->first_name,
+            'working_days' => 1,
+            'verified_working_days' => 1,
+            'start_date' => $priorDate,
+            'end_date' => $priorDate,
+        ]);
+
+        $returned = LeaveApplication::create([
+            'employee_id' => $employee->id,
+            'leave_type_id' => $vacation->id,
+            'status' => 'Returned for Correction',
+            'office_snapshot' => $employee->department->name,
+            'last_name_snapshot' => $employee->last_name,
+            'first_name_snapshot' => $employee->first_name,
+            'working_days' => 1,
+            'start_date' => $currentDate,
+            'end_date' => $currentDate,
+        ]);
+
+        $this->actingAs($employeeUser)->put(route('leave.update', $returned), [
+            'intent' => 'submit',
+            'leave_type_id' => $vacation->id,
+            'start_date' => $currentDate,
+            'end_date' => $currentDate,
+            'commutation_requested' => '0',
+        ])->assertSessionHasErrors('working_days');
+
+        $this->assertSame('Returned for Correction', $returned->fresh()->status);
     }
 
     public function test_only_hrmo_and_administrator_can_manage_office_head_availability(): void

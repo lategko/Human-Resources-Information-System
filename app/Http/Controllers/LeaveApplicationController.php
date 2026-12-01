@@ -222,6 +222,7 @@ class LeaveApplicationController extends Controller
                 $this->saveForm($application, $request, $employee, $calculator);
                 if ($submitted) {
                     $this->assertCreditAvailable($application);
+                    $this->assertPolicyEntitlementAvailable($application);
                 }
                 if ($submitted) {
                     $this->assertNoOverlap($application);
@@ -521,7 +522,11 @@ class LeaveApplicationController extends Controller
             ->whereDate('start_date', '<=', $application->end_date)
             ->whereDate('end_date', '>=', $application->start_date)
             ->exists();
-        abort_unless(! $overlap, 422, 'An active application already overlaps these dates.');
+        if ($overlap) {
+            throw ValidationException::withMessages([
+                'start_date' => 'An active application already overlaps these dates.',
+            ]);
+        }
     }
 
     private function resolveSubmissionRoute(User $applicant, Employee $employee, LeaveApplication $application): array

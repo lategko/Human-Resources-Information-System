@@ -85,10 +85,9 @@ class AttendanceWorkplaceAssignmentService
         ?int $workplaceId,
         string $effectiveDate,
         int $assignedBy,
-        string $reason,
         AuditLogger $auditLogger,
     ): AttendanceWorkplaceAssignment {
-        return DB::transaction(function () use ($employeeId, $workplaceId, $effectiveDate, $assignedBy, $reason, $auditLogger) {
+        return DB::transaction(function () use ($employeeId, $workplaceId, $effectiveDate, $assignedBy, $auditLogger) {
             $employee = Employee::query()->lockForUpdate()->findOrFail($employeeId);
             if ($employee->employment_status !== 'Active') {
                 throw ValidationException::withMessages([
@@ -105,7 +104,7 @@ class AttendanceWorkplaceAssignmentService
                 'assignment_type' => 'individual',
                 'effective_from' => $effectiveDate,
                 'assigned_by' => $assignedBy,
-                'reason' => $reason,
+                'reason' => null,
             ]);
 
             if ($effectiveDate <= today()->toDateString()) {
@@ -121,7 +120,7 @@ class AttendanceWorkplaceAssignmentService
                 'individual',
                 $effectiveDate,
                 $assignedBy,
-                $reason,
+                null,
             );
             $auditLogger->record('attendance.workplace_assignment.individual', $assignment, [
                 'employee_id' => $employee->id,
@@ -139,10 +138,9 @@ class AttendanceWorkplaceAssignmentService
         int $workplaceId,
         string $effectiveDate,
         int $assignedBy,
-        string $reason,
         AuditLogger $auditLogger,
     ): int {
-        return DB::transaction(function () use ($employeeIds, $workplaceId, $effectiveDate, $assignedBy, $reason, $auditLogger) {
+        return DB::transaction(function () use ($employeeIds, $workplaceId, $effectiveDate, $assignedBy, $auditLogger) {
             $employees = Employee::query()
                 ->whereIn('id', $employeeIds)
                 ->whereNull('archived_at')
@@ -167,7 +165,7 @@ class AttendanceWorkplaceAssignmentService
                     'assignment_type' => 'bulk',
                     'effective_from' => $effectiveDate,
                     'assigned_by' => $assignedBy,
-                    'reason' => $reason,
+                    'reason' => null,
                 ]);
 
                 if ($effectiveDate <= today()->toDateString()) {
@@ -183,7 +181,7 @@ class AttendanceWorkplaceAssignmentService
                     'bulk',
                     $effectiveDate,
                     $assignedBy,
-                    $reason,
+                    null,
                 );
             }
 
@@ -202,7 +200,6 @@ class AttendanceWorkplaceAssignmentService
         int $workplaceId,
         string $effectiveDate,
         int $assignedBy,
-        string $reason,
         bool $replaceIndividualAssignments,
         AuditLogger $auditLogger,
     ): array {
@@ -211,7 +208,6 @@ class AttendanceWorkplaceAssignmentService
             $workplaceId,
             $effectiveDate,
             $assignedBy,
-            $reason,
             $replaceIndividualAssignments,
             $auditLogger
         ) {
@@ -255,7 +251,7 @@ class AttendanceWorkplaceAssignmentService
                 'assignment_type' => 'department',
                 'effective_from' => $effectiveDate,
                 'assigned_by' => $assignedBy,
-                'reason' => $reason,
+                'reason' => null,
             ]);
 
             $replacedCount = 0;
@@ -274,7 +270,7 @@ class AttendanceWorkplaceAssignmentService
                         'assignment_type' => 'department',
                         'effective_from' => $effectiveDate,
                         'assigned_by' => $assignedBy,
-                        'reason' => $reason,
+                        'reason' => null,
                     ]);
                     $replacedCount++;
                     $replacedEmployeeIds[] = $employee->id;
@@ -294,7 +290,7 @@ class AttendanceWorkplaceAssignmentService
                     'department',
                     $effectiveDate,
                     $assignedBy,
-                    $reason,
+                    null,
                 );
             }
 
@@ -354,7 +350,7 @@ class AttendanceWorkplaceAssignmentService
         string $type,
         string $effectiveDate,
         int $assignedBy,
-        string $reason,
+        ?string $reason,
     ): void {
         AttendanceWorkplaceAssignmentHistory::create([
             'assignment_id' => $assignment->id,

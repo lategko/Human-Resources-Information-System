@@ -410,14 +410,12 @@ class AttendanceController extends Controller
         $data = $request->validate([
             'attendance_workplace_id' => ['nullable', 'integer', Rule::exists('attendance_workplaces', 'id')->where('is_active', true)],
             'effective_from' => ['required', 'date_format:Y-m-d'],
-            'reason' => ['required', 'string', 'max:2000'],
         ]);
         app(AttendanceWorkplaceAssignmentService::class)->assignIndividual(
             $employee->id,
             $data['attendance_workplace_id'] ? (int) $data['attendance_workplace_id'] : null,
             $data['effective_from'],
             $request->user()->id,
-            $data['reason'],
             $auditLogger,
         );
 
@@ -430,7 +428,6 @@ class AttendanceController extends Controller
             'department_id' => ['required', 'integer', Rule::exists('departments', 'id')->where('is_active', true)],
             'attendance_workplace_id' => ['required', 'integer', Rule::exists('attendance_workplaces', 'id')->where('is_active', true)],
             'effective_from' => ['required', 'date_format:Y-m-d'],
-            'reason' => ['required', 'string', 'max:2000'],
             'replace_individual_assignments' => ['nullable', 'boolean'],
         ]);
         $result = app(AttendanceWorkplaceAssignmentService::class)->assignDepartment(
@@ -438,7 +435,6 @@ class AttendanceController extends Controller
             (int) $data['attendance_workplace_id'],
             $data['effective_from'],
             $request->user()->id,
-            $data['reason'],
             (bool) ($data['replace_individual_assignments'] ?? false),
             $auditLogger,
         );
@@ -537,14 +533,12 @@ class AttendanceController extends Controller
             'employee_ids.*' => ['required', 'integer', 'distinct', 'exists:employees,id'],
             'attendance_workplace_id' => ['required', 'integer', Rule::exists('attendance_workplaces', 'id')->where('is_active', true)],
             'effective_from' => ['required', 'date_format:Y-m-d'],
-            'reason' => ['required', 'string', 'max:2000'],
         ]);
         $count = app(AttendanceWorkplaceAssignmentService::class)->assignEmployees(
             array_map('intval', $data['employee_ids']),
             (int) $data['attendance_workplace_id'],
             $data['effective_from'],
             $request->user()->id,
-            $data['reason'],
             $auditLogger,
         );
 
