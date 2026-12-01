@@ -69,7 +69,7 @@
                     @endfor
                 </div>
 
-                <label class="verification-fallback-label" for="verification-code">Six-digit verification code</label>
+                <label class="verification-fallback-label" for="verification-code" data-otp-fallback-label>Six-digit verification code</label>
                 <input
                     class="verification-code-fallback"
                     id="verification-code"

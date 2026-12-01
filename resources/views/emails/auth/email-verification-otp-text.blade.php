@@ -3,20 +3,20 @@ HUMAN RESOURCE INFORMATION SYSTEM
 
 ACCOUNT SECURITY
 
-Verify Your Email Address
+{{ $heading }}
 
-Hello, Admin!
+{{ $greeting }}
 
-Thank you for registering your email address with the Municipality of Camalaniugan Human Resource Information System.
+{{ $bodyMessage }}
 
-To complete the email verification process, please enter the verification code below.
+{{ $instruction }}
 
-YOUR VERIFICATION CODE
+YOUR {{ strtoupper($label) }}
 {{ $code }}
 
 This verification code expires in 10 minutes and can only be used once.
 
-If you did not request this verification code, you may safely ignore this email.
+{{ $securityNotice }}
 
 Municipality of Camalaniugan
 Human Resource Information System

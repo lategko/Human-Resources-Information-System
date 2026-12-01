@@ -17,6 +17,7 @@ use App\Http\Controllers\EmployeeImportController;
 use App\Http\Controllers\HolidayController;
 use App\Http\Controllers\LeaveApplicationController;
 use App\Http\Controllers\LeaveCreditController;
+use App\Http\Controllers\LeaveCreditImportController;
 use App\Http\Controllers\LeaveReviewController;
 use App\Http\Controllers\LeaveTypeController;
 use App\Http\Controllers\NotificationController;
@@ -43,6 +44,9 @@ Route::middleware('guest')->group(function () {
     Route::post('/forgot-password', [PasswordResetLinkController::class, 'store'])->middleware('throttle:6,1')->name('password.email');
     Route::get('/mfa/verify', [MfaChallengeController::class, 'create'])->name('mfa.verify');
     Route::post('/mfa/verify', [MfaChallengeController::class, 'store'])->middleware('throttle:6,1')->name('mfa.verify.store');
+    Route::post('/mfa/verify/resend', [MfaChallengeController::class, 'resend'])
+        ->middleware('throttle:3,1')
+        ->name('mfa.verify.resend');
     Route::get('/reset-password/{token}', [NewPasswordController::class, 'create'])->name('password.reset');
     Route::post('/reset-password', [NewPasswordController::class, 'store'])->middleware('throttle:6,1')->name('password.update');
 });
@@ -51,6 +55,20 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout');
     Route::get('/account/setup', [AccountSetupController::class, 'create'])->name('account.setup');
     Route::put('/account/setup', [AccountSetupController::class, 'update'])->name('account.setup.update');
+    Route::get('/account/profile/email-change', [EmailVerificationController::class, 'emailChangeChallenge'])
+        ->name('account.profile.email-change.challenge');
+    Route::post('/account/profile/email-change/verify', [EmailVerificationController::class, 'verifyEmailChange'])
+        ->middleware('throttle:6,1')
+        ->name('account.profile.email-change.verify');
+    Route::post('/account/profile/email-change/resend', [EmailVerificationController::class, 'resendEmailChange'])
+        ->middleware('throttle:3,1')
+        ->name('account.profile.email-change.resend');
+    Route::post('/account/profile/password/verify', [AccountProfileController::class, 'verifyPasswordChange'])
+        ->middleware('throttle:6,1')
+        ->name('account.profile.password.verify');
+    Route::post('/account/profile/password/resend', [AccountProfileController::class, 'resendPasswordChange'])
+        ->middleware('throttle:3,1')
+        ->name('account.profile.password.resend');
     Route::get('/email/verify/{id}/{hash}', [EmailVerificationController::class, 'verify'])
         ->middleware('signed', 'throttle:6,1')
         ->name('verification.verify');
@@ -64,12 +82,6 @@ Route::middleware(['auth', 'active', 'account.setup'])->group(function () {
     Route::get('/account/profile', AccountProfileController::class)->name('account.profile');
     Route::get('/account/profile/edit', [AccountProfileController::class, 'edit'])->name('account.profile.edit');
     Route::put('/account/profile', [AccountProfileController::class, 'update'])->name('account.profile.update');
-    Route::post('/account/profile/email-change/verify', [EmailVerificationController::class, 'verifyEmailChange'])
-        ->middleware(['role:admin', 'throttle:6,1'])
-        ->name('account.profile.email-change.verify');
-    Route::post('/account/profile/email-change/resend', [EmailVerificationController::class, 'resendEmailChange'])
-        ->middleware(['role:admin', 'throttle:3,1'])
-        ->name('account.profile.email-change.resend');
     Route::post('/account/profile/photo', [AccountProfileController::class, 'updatePhoto'])->name('account.profile.photo');
     Route::delete('/account/profile/photo', [AccountProfileController::class, 'deletePhoto'])->name('account.profile.photo.delete');
     Route::put('/account/profile/password', [AccountProfileController::class, 'updatePassword'])->name('account.profile.password');
@@ -154,6 +166,12 @@ Route::middleware(['auth', 'active', 'account.setup'])->group(function () {
         Route::put('/settings/holidays/{holiday}', [HolidayController::class, 'update'])->name('settings.holidays.update');
         Route::post('/leave-credits', [LeaveCreditController::class, 'store'])->name('leave-credits.store');
         Route::post('/leave-credits/{credit}/adjust', [LeaveCreditController::class, 'adjust'])->name('leave-credits.adjust');
+        Route::get('/leave-credits/imports/template', [LeaveCreditImportController::class, 'template'])->name('leave-credits.imports.template');
+        Route::get('/leave-credits/imports/create', [LeaveCreditImportController::class, 'create'])->name('leave-credits.imports.create');
+        Route::post('/leave-credits/imports', [LeaveCreditImportController::class, 'store'])->name('leave-credits.imports.store');
+        Route::get('/leave-credits/imports/{leaveCreditImport}', [LeaveCreditImportController::class, 'show'])->name('leave-credits.imports.show');
+        Route::post('/leave-credits/imports/{leaveCreditImport}/confirm', [LeaveCreditImportController::class, 'confirm'])->name('leave-credits.imports.confirm');
+        Route::get('/leave-credits/imports/{leaveCreditImport}/summary.csv', [LeaveCreditImportController::class, 'downloadSummary'])->name('leave-credits.imports.summary');
     });
 
     Route::get('/departments', [DepartmentController::class, 'index'])->middleware('role:admin,office_head,mayor')->name('departments.index');

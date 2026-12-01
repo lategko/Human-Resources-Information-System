@@ -230,11 +230,15 @@ class EmployeeController extends Controller
 
         return view('employees.form', [
             'employee' => $employee,
-            'departments' => Department::query()->where('is_active', true)
-                ->when($employee->department_id, fn ($query) => $query->orWhereKey($employee->department_id))
+            'departments' => Department::query()->where(function ($query) use ($employee): void {
+                $query->where('is_active', true)
+                    ->when($employee->department_id, fn ($query) => $query->orWhere('id', $employee->department_id));
+            })
                 ->orderBy('name')->get(),
-            'positions' => Position::query()->where('is_active', true)
-                ->when($employee->position_id, fn ($query) => $query->orWhereKey($employee->position_id))
+            'positions' => Position::query()->where(function ($query) use ($employee): void {
+                $query->where('is_active', true)
+                    ->when($employee->position_id, fn ($query) => $query->orWhere('id', $employee->position_id));
+            })
                 ->orderBy('title')->get(),
         ]);
     }

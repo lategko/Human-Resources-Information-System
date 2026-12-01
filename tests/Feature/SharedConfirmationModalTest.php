@@ -50,11 +50,26 @@ class SharedConfirmationModalTest extends TestCase
             ->assertOk()
             ->assertSee('data-confirm-type="warning"', false)
             ->assertSee('data-confirm-title="Change Password and Continue?"', false)
-            ->assertSee('data-confirm-text="Change Password"', false)
-            ->assertSee('You are currently using a temporary password.', false)
-            ->assertSee('Would you like to proceed?', false)
+            ->assertSee('data-confirm-text="Request Security Code"', false)
+            ->assertSee('A security code will be sent to your registered email', false)
+            ->assertSee('your password will change only after verification.', false)
             ->assertDontSee('<dialog', false);
 
         $this->assertStringNotContainsString('data-hris-modal', $response->getContent());
+    }
+
+    public function test_sweetalert_notifications_and_dialogs_use_centered_modal_positioning(): void
+    {
+        $javascript = file_get_contents(resource_path('js/app.js'));
+        $stylesheet = file_get_contents(resource_path('css/app.css'));
+
+        $this->assertIsString($javascript);
+        $this->assertIsString($stylesheet);
+        $this->assertStringContainsString('toast: false', $javascript);
+        $this->assertStringNotContainsString("position: 'top-end'", $javascript);
+        $this->assertSame(3, preg_match_all("/position: 'center'/", $javascript));
+        $this->assertStringContainsString('hris-swal-notification', $javascript);
+        $this->assertStringContainsString('.swal2-popup.hris-swal-notification', $stylesheet);
+        $this->assertStringContainsString('html[data-theme="dark"] .swal2-popup.hris-swal-notification', $stylesheet);
     }
 }

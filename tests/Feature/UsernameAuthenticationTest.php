@@ -9,15 +9,12 @@ use App\Notifications\EmailVerificationOtp;
 use App\Notifications\PrivilegedLoginOtp;
 use App\Services\EmployeeUsernameGenerator;
 use Illuminate\Auth\Notifications\ResetPassword;
-use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
-use Illuminate\Support\Facades\URL;
-use Illuminate\Notifications\AnonymousNotifiable;
 use Tests\TestCase;
 
 class UsernameAuthenticationTest extends TestCase
@@ -77,15 +74,14 @@ class UsernameAuthenticationTest extends TestCase
             $mail = $notification->toMail($admin);
 
             $this->assertMatchesRegularExpression('/^\d{6}$/', $otp);
-            $this->assertSame('HRIS - Your Login Verification Code', $mail->subject);
-            $this->assertContains('Hello Admin,', $mail->introLines);
-            $this->assertContains('You have requested to sign in to the Municipality of Camalaniugan Human Resource Information System.', $mail->introLines);
-            $this->assertContains('Your verification code is:', $mail->introLines);
-            $this->assertContains($otp, $mail->introLines);
-            $this->assertContains('This code expires after 10 minutes.', $mail->introLines);
-            $this->assertContains('If you did not initiate this login attempt, please ignore this email.', $mail->introLines);
-            $this->assertContains('Municipality of Camalaniugan', $mail->introLines);
-            $this->assertContains('Human Resource Information System', $mail->introLines);
+            $this->assertSame('Camalaniugan HRIS | Login Verification Code', $mail->subject);
+            $html = view($mail->view['html'], $mail->viewData)->render();
+            $text = view($mail->view['text'], $mail->viewData)->render();
+            $this->assertStringContainsString('Confirm Your Sign-In', $html);
+            $this->assertStringContainsString($otp, $html);
+            $this->assertStringContainsString('expires in 10 minutes and can only be used once', $html);
+            $this->assertStringContainsString('If you did not initiate this login attempt', $html);
+            $this->assertStringContainsString($otp, $text);
 
             return true;
         });
@@ -94,7 +90,7 @@ class UsernameAuthenticationTest extends TestCase
         $this->assertAuthenticatedAs($admin);
     }
 
-    public function test_unverified_admin_completes_email_verification_before_mfa_and_dashboard_access(): void
+    public function test_unverified_admin_can_complete_mfa_without_initial_email_verification(): void
     {
         app()->detectEnvironment(fn () => 'local');
         $this->withoutMiddleware(ValidateCsrfToken::class);
@@ -114,100 +110,29 @@ class UsernameAuthenticationTest extends TestCase
             'login' => $admin->username,
             'password' => 'SecurePassword123!',
             'remember' => true,
-        ])->assertRedirect(route('email.verify.otp'));
+        ])->assertRedirect(route('mfa.verify'));
         $this->assertGuest();
         $this->assertNull($admin->fresh()->email_verified_at);
         $this->get(route('dashboard'))->assertRedirect(route('login'));
-        $emailParts = explode('@', $admin->email, 2);
-        $maskedEmail = substr($emailParts[0], 0, 1)
-            .str_repeat('*', max(3, strlen($emailParts[0]) - 1))
-            .'@'.$emailParts[1];
-        $challengePage = $this->get(route('email.verify.otp'))
-            ->assertOk()
-            ->assertSeeText('Municipality of Camalaniugan')
-            ->assertSeeText('Human Resource Information System')
-            ->assertSeeText('Admin Email Verification')
-            ->assertSeeText('Verify Your Email Address')
-            ->assertSeeText($maskedEmail)
-            ->assertDontSee($admin->email)
-            ->assertSee('data-resend-countdown', false)
-            ->assertSee('data-cooldown-seconds=', false);
-        $this->assertSame(6, substr_count($challengePage->getContent(), 'data-otp-digit'));
-
-        $emailCode = null;
-        Notification::assertSentOnDemand(EmailVerificationOtp::class, function ($notification, $channels, $notifiable) use (&$emailCode, $admin): bool {
-            if (($notifiable->routes['mail'] ?? null) !== $admin->email) {
-                return false;
-            }
-
-            $emailCode = $notification->code;
-            $mail = $notification->toMail($notifiable);
-            $this->assertSame('Camalaniugan HRIS | Verify Your Email Address', $mail->subject);
-            $this->assertSame('emails.auth.email-verification-otp', $mail->view['html']);
-            $this->assertSame('emails.auth.email-verification-otp-text', $mail->view['text']);
-            $html = view($mail->view['html'], $mail->viewData)->render();
-            $text = view($mail->view['text'], $mail->viewData)->render();
-            $this->assertStringContainsString('Hello, Admin!', $html);
-            $this->assertStringContainsString($notification->code, $html);
-            $this->assertStringContainsString('expires in 10 minutes and can only be used once', $html);
-            $this->assertStringContainsString($notification->code, $text);
-
-            return true;
-        });
-        $this->assertIsString($emailCode);
-        $this->assertMatchesRegularExpression('/^\d{6}$/', $emailCode);
-        Queue::assertNothingPushed();
-
-        $this->post(route('email.verify.otp.resend'))
-            ->assertRedirect()
-            ->assertSessionHas('status', 'A new email verification code was sent to your registered email address.');
-        $this->get(route('email.verify.otp'))
-            ->assertOk()
-            ->assertSeeText('A new email verification code was sent to your registered email address.')
-            ->assertSee('data-cooldown-seconds=', false);
-        $resendCodes = [];
-        Notification::sent(new AnonymousNotifiable(), EmailVerificationOtp::class, function ($notification, $channels, $notifiable) use (&$resendCodes, $admin): bool {
-            if (($notifiable->routes['mail'] ?? null) !== $admin->email) {
-                return false;
-            }
-
-            $resendCodes[] = $notification->code;
-
-            return true;
-        });
-        $resendCode = end($resendCodes);
-        $this->assertNotFalse($resendCode);
-        $this->assertNotSame($emailCode, $resendCode);
-        Queue::assertNothingPushed();
-
-        $this->post(route('email.verify.otp.store'), ['code' => $emailCode])
-            ->assertSessionHasErrors('code');
-        $this->assertNull($admin->fresh()->email_verified_at);
-
-        $this->post(route('email.verify.otp.store'), ['code' => $resendCode])
-            ->assertRedirect(route('mfa.verify'));
-        $this->assertNotNull($admin->fresh()->email_verified_at);
-        $this->assertGuest();
-        $this->assertTrue(session('hris.mfa.remember'));
-        Queue::assertNothingPushed();
-
+        Notification::assertNotSentTo($admin, EmailVerificationOtp::class);
         $mfaCode = null;
-        Notification::sent($admin, \App\Notifications\PrivilegedLoginOtp::class, function ($notification) use (&$mfaCode): bool {
+        Notification::sent($admin, PrivilegedLoginOtp::class, function ($notification) use (&$mfaCode): bool {
             $mfaCode = $notification->code;
-
             return true;
         });
+        $this->assertIsString($mfaCode);
+        $this->assertMatchesRegularExpression('/^\d{6}$/', $mfaCode);
+        Queue::assertNothingPushed();
+
+        $this->post(route('mfa.verify.store'), ['code' => '000000'])
+            ->assertSessionHasErrors('code');
         $this->post(route('mfa.verify.store'), ['code' => $mfaCode])
             ->assertRedirect(route('dashboard'));
         $this->assertAuthenticatedAs($admin);
-        $this->assertNotNull($admin->fresh()->remember_token);
-
-        $this->post(route('email.verify.otp.store'), ['code' => $emailCode])
-            ->assertRedirect(route('dashboard'));
-        $this->assertAuthenticatedAs($admin);
+        $this->assertNull($admin->fresh()->email_verified_at);
     }
 
-    public function test_unverified_admin_email_code_expires_after_ten_minutes(): void
+    public function test_unverified_privileged_login_mfa_code_expires_after_ten_minutes(): void
     {
         Notification::fake();
         $admin = $this->createUser('expired-initial-admin@example.test', 'expired.initial.admin', 'admin');
@@ -216,19 +141,34 @@ class UsernameAuthenticationTest extends TestCase
         $this->post(route('login.store'), [
             'login' => $admin->username,
             'password' => 'SecurePassword123!',
-        ])->assertRedirect(route('email.verify.otp'));
+        ])->assertRedirect(route('mfa.verify'));
 
         $this->travel(11)->minutes();
-        $this->post(route('email.verify.otp.store'), ['code' => '123456'])
-            ->assertRedirect(route('login'))
-            ->assertSessionHasErrors('login');
+        $this->post(route('mfa.verify.store'), ['code' => '123456'])
+            ->assertSessionHasErrors('code');
 
         $this->assertGuest();
         $this->assertNull($admin->fresh()->email_verified_at);
         $this->get(route('dashboard'))->assertRedirect(route('login'));
     }
 
-    public function test_unverified_mayor_and_office_head_cannot_use_admin_initial_email_flow(): void
+    public function test_unverified_imported_employee_can_log_in_without_initial_email_verification(): void
+    {
+        Notification::fake();
+        $employee = $this->createUser('imported.employee@example.test', 'imported.employee', 'employee');
+        $employee->forceFill(['email_verified_at' => null])->save();
+
+        $this->post(route('login.store'), [
+            'login' => $employee->email,
+            'password' => 'SecurePassword123!',
+        ])->assertRedirect(route('dashboard'));
+
+        $this->assertAuthenticatedAs($employee);
+        $this->assertNull($employee->fresh()->email_verified_at);
+        Notification::assertNothingSent();
+    }
+
+    public function test_unverified_mayor_and_office_head_can_sign_in_after_mfa(): void
     {
         Notification::fake();
 
@@ -239,19 +179,26 @@ class UsernameAuthenticationTest extends TestCase
             $this->post(route('login.store'), [
                 'login' => $user->email,
                 'password' => 'SecurePassword123!',
-            ])->assertSessionHasErrors([
-                'login' => 'A verified email address is required for privileged account login.',
-            ]);
+            ])->assertRedirect(route('mfa.verify'));
 
             $this->assertGuest();
-            Notification::assertNotSentTo($user, \App\Notifications\PrivilegedLoginOtp::class);
+            Notification::assertSentTo($user, PrivilegedLoginOtp::class);
+            $code = null;
+            Notification::sent($user, PrivilegedLoginOtp::class, function ($notification) use (&$code): bool {
+                $code = $notification->code;
+                return true;
+            });
+            $this->post(route('mfa.verify.store'), ['code' => $code])
+                ->assertRedirect(route('dashboard'));
+            $this->assertAuthenticatedAs($user);
+            $this->assertNull($user->fresh()->email_verified_at);
+            $this->post(route('logout'));
         }
-
-        Notification::assertNothingSent();
     }
 
     public function test_first_login_requires_setup_and_prevents_employee_data_or_permission_changes(): void
     {
+        Notification::fake();
         $user = $this->createUser(null, 'juan.delacruz', 'employee', [
             'must_change_password' => true,
             'account_setup_completed' => false,
@@ -271,9 +218,9 @@ class UsernameAuthenticationTest extends TestCase
         ])->assertRedirect(route('account.setup'));
         $this->get(route('dashboard'))->assertRedirect(route('account.setup'));
 
-        $this->put(route('account.setup.update'), [
+        $setupData = [
             'username' => 'juan.delacruz.1',
-            'email' => '',
+            'email' => 'juan.delacruz@example.test',
             'current_password' => 'SecurePassword123!',
             'new_password' => 'NewSecurePassword123!',
             'new_password_confirmation' => 'NewSecurePassword123!',
@@ -282,9 +229,43 @@ class UsernameAuthenticationTest extends TestCase
             'role' => 'admin',
             'department_id' => 999,
             'employee_no' => 'TAMPERED',
-        ])->assertRedirect(route('dashboard'));
+        ];
+        $this->put(route('account.setup.update'), $setupData)
+            ->assertRedirect(route('account.profile.email-change.challenge'));
+        $this->assertTrue(Hash::check('SecurePassword123!', $user->fresh()->password));
+
+        $emailCode = null;
+        Notification::assertSentOnDemand(EmailVerificationOtp::class, function ($notification, $channels, $notifiable) use (&$emailCode): bool {
+            if (($notifiable->routes['mail'] ?? null) !== 'juan.delacruz@example.test' || $notification->purpose !== 'change') {
+                return false;
+            }
+
+            $emailCode = $notification->code;
+
+            return true;
+        });
+        $this->post(route('account.profile.email-change.verify'), ['code' => $emailCode])
+            ->assertRedirect(route('account.profile.edit'));
+        $this->put(route('account.setup.update'), $setupData)
+            ->assertRedirect(route('account.setup'));
+
+        $passwordCode = null;
+        Notification::assertSentOnDemand(EmailVerificationOtp::class, function ($notification, $channels, $notifiable) use (&$passwordCode): bool {
+            if (($notifiable->routes['mail'] ?? null) !== 'juan.delacruz@example.test' || $notification->purpose !== 'password-change') {
+                return false;
+            }
+
+            $passwordCode = $notification->code;
+
+            return true;
+        });
+        $this->assertTrue(Hash::check('SecurePassword123!', $user->fresh()->password));
+        $this->post(route('account.profile.password.verify'), ['code' => $passwordCode])
+            ->assertRedirect(route('dashboard'));
 
         $user->refresh();
+        $this->assertSame('juan.delacruz@example.test', $user->email);
+        $this->assertNotNull($user->email_verified_at);
         $this->assertSame('juan.delacruz.1', $user->username);
         $this->assertSame('employee', $user->role);
         $this->assertFalse($user->must_change_password);
@@ -359,10 +340,11 @@ class UsernameAuthenticationTest extends TestCase
         $this->assertSame('incomplete@example.test', $user->email);
     }
 
-    public function test_employees_can_register_email_and_verify_it_with_a_signed_link(): void
+    public function test_employee_email_addition_is_verified_by_otp_before_saving(): void
     {
         Notification::fake();
         $user = $this->createUser(null, 'employee.profile', 'employee');
+        $user->forceFill(['email_verified_at' => null])->save();
         $department = Department::create(['name' => 'Profile Office']);
         Employee::create([
             'user_id' => $user->id,
@@ -380,19 +362,25 @@ class UsernameAuthenticationTest extends TestCase
             'address' => 'Municipality',
             'role' => 'admin',
             'department_id' => 999,
-        ])->assertRedirect(route('account.profile'));
+        ])->assertRedirect(route('account.profile.email-change.challenge'));
 
         $user->refresh();
         $this->assertSame('employee.profile', $user->username);
-        $this->assertSame('new.employee@example.test', $user->email);
+        $this->assertNull($user->email);
         $this->assertNull($user->email_verified_at);
-        Notification::assertSentTo($user, VerifyEmail::class);
+        $code = null;
+        Notification::assertSentOnDemand(EmailVerificationOtp::class, function ($notification, $channels, $notifiable) use (&$code): bool {
+            if (($notifiable->routes['mail'] ?? null) !== 'new.employee@example.test') {
+                return false;
+            }
 
-        $verificationUrl = URL::temporarySignedRoute('verification.verify', now()->addMinutes(30), [
-            'id' => $user->id,
-            'hash' => sha1($user->email),
-        ]);
-        $this->get($verificationUrl)->assertRedirect(route('account.profile'));
+            $code = $notification->code;
+
+            return true;
+        });
+        $this->post(route('account.profile.email-change.verify'), ['code' => $code])
+            ->assertRedirect(route('account.profile.edit'));
+        $this->assertSame('new.employee@example.test', $user->fresh()->email);
         $this->assertNotNull($user->fresh()->email_verified_at);
         $this->assertSame('employee', $user->fresh()->role);
 
@@ -454,6 +442,60 @@ class UsernameAuthenticationTest extends TestCase
             'password' => 'SecurePassword123!',
         ])->assertRedirect(route('dashboard'));
         $this->assertAuthenticatedAs($employee);
+    }
+
+    public function test_privileged_login_can_resend_mfa_code_after_cooldown_without_resetting_failed_attempts(): void
+    {
+        Notification::fake();
+        $admin = $this->createUser('mfa-resend@example.test', 'mfa.resend', 'admin');
+
+        $this->post(route('login.store'), [
+            'login' => $admin->email,
+            'password' => 'SecurePassword123!',
+        ])->assertRedirect(route('mfa.verify'));
+
+        $codes = [];
+        Notification::sent($admin, PrivilegedLoginOtp::class, function ($notification) use (&$codes): bool {
+            $codes[] = $notification->code;
+
+            return true;
+        });
+        $this->assertCount(1, $codes);
+        $firstCode = $codes[0];
+
+        $challengePage = $this->get(route('mfa.verify'));
+        $challengePage
+            ->assertOk()
+            ->assertSee(route('mfa.verify.resend'), false)
+            ->assertSee('data-email-otp-resend', false);
+        $this->assertMatchesRegularExpression('/data-cooldown-seconds="[1-9][0-9]*"/', $challengePage->getContent());
+
+        $this->withSession(['hris.mfa.attempts' => 2])
+            ->post(route('mfa.verify.resend'))
+            ->assertSessionHasErrors('code')
+            ->assertSessionHas('hris.mfa.attempts', 2);
+
+        $this->travel(61)->seconds();
+        $this->post(route('mfa.verify.resend'))
+            ->assertRedirect(route('mfa.verify'))
+            ->assertSessionHas('status')
+            ->assertSessionHas('hris.mfa.attempts', 2);
+
+        $codes = [];
+        Notification::sent($admin, PrivilegedLoginOtp::class, function ($notification) use (&$codes): bool {
+            $codes[] = $notification->code;
+
+            return true;
+        });
+        $this->assertCount(2, $codes);
+        $latestCode = $codes[1];
+        $this->assertNotSame($firstCode, $latestCode);
+
+        $this->post(route('mfa.verify.store'), ['code' => $firstCode])
+            ->assertSessionHasErrors('code');
+        $this->post(route('mfa.verify.store'), ['code' => $latestCode])
+            ->assertRedirect(route('dashboard'));
+        $this->assertAuthenticatedAs($admin);
     }
 
     public function test_mfa_attempt_limit_locks_the_challenge(): void

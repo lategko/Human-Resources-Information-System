@@ -6,6 +6,7 @@ use App\Models\Department;
 use App\Models\Employee;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\EmailVerificationOtpService;
 use App\Services\EmployeeUsernameGenerator;
 use App\Services\OfficeHeadRoleAssignmentService;
 use Illuminate\Contracts\Auth\PasswordBroker;
@@ -193,7 +194,8 @@ class UserController extends Controller
         Request $request,
         User $user,
         AuditLogger $auditLogger,
-        OfficeHeadRoleAssignmentService $officeHeadRoleAssignmentService
+        OfficeHeadRoleAssignmentService $officeHeadRoleAssignmentService,
+        EmailVerificationOtpService $emailOtp,
     ): RedirectResponse {
         $this->authorizeAccountManagement($request->user(), $user);
         $data = $this->validated($request, $user);
@@ -206,11 +208,21 @@ class UserController extends Controller
         $previousRole = $user->role;
         $previousEffectiveRole = $user->canFinalApprove() ? 'mayor' : $user->role;
         $previousStatus = $user->is_active;
-        DB::transaction(function () use ($user, $data, $previousStatus, $request, $officeHeadRoleAssignmentService) {
+        $emailChanged = $user->email !== ($data['email'] ?? null);
+        if ($emailChanged && filled($user->email) && ! filled($data['email'] ?? null)) {
+            throw ValidationException::withMessages([
+                'email' => 'Enter a new email address and verify it before replacing the registered address.',
+            ]);
+        }
+        $pendingEmailChange = $emailChanged && filled($data['email'] ?? null);
+        $sendEmailChangeCode = $pendingEmailChange
+            && $emailOtp->pendingEmail($user, 'change') !== ($data['email'] ?? null);
+
+        DB::transaction(function () use ($user, $data, $previousStatus, $request, $officeHeadRoleAssignmentService, $pendingEmailChange) {
             $user->fill([
                 'name' => $this->accountName($data),
                 'username' => $data['username'] ?? $user->username,
-                'email' => $data['email'] ?? null,
+                'email' => $pendingEmailChange ? $user->email : ($data['email'] ?? null),
                 'role' => $data['role'],
                 'first_name' => $data['role'] === 'employee' ? null : ($data['first_name'] ?? $user->first_name),
                 'middle_name' => $data['role'] === 'employee' ? null : ($data['middle_name'] ?? null),
@@ -264,7 +276,24 @@ class UserController extends Controller
             'department_id' => Department::where('head_user_id', $user->id)->value('id'),
         ]);
 
-        return redirect()->route('users.index')->with('success', "User account for {$user->name} and its role-based access settings have been updated.");
+        if ($sendEmailChangeCode) {
+            $emailOtp->send($user, (string) $data['email'], 'change', 'email');
+            $auditLogger->record('account.email_change_requested', $user, [
+                'email_change_pending' => true,
+                'source' => 'account_management',
+            ]);
+        }
+
+        return redirect()->route('users.index')->with(
+            'success',
+            $pendingEmailChange
+                ? "User account for {$user->name} has been updated. "
+                    .($sendEmailChangeCode
+                        ? 'A verification code was sent to the new address.'
+                        : 'A verification code is already active for the new address.')
+                    .' The current email remains active until verified.'
+                : "User account for {$user->name} and its role-based access settings have been updated."
+        );
     }
 
     public function sendActivationLink(Request $request, User $user, AuditLogger $auditLogger): RedirectResponse

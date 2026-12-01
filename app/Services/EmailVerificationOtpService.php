@@ -20,7 +20,13 @@ class EmailVerificationOtpService
         return RateLimiter::availableIn("hris:email-otp:send:{$purpose}:{$user->id}");
     }
 
-    public function send(User $user, string $email, string $purpose, string $errorField): void
+    public function send(
+        User $user,
+        string $email,
+        string $purpose,
+        string $errorField,
+        array $context = [],
+    ): void
     {
         $email = Str::lower(trim($email));
         $rateLimitKey = "hris:email-otp:send:{$purpose}:{$user->id}";
@@ -37,11 +43,13 @@ class EmailVerificationOtpService
         Cache::put($cacheKey, [
             'email' => $email,
             'hash' => Hash::make($code),
+            'context' => $context,
         ], now()->addMinutes(10));
+        Cache::put($this->attemptsKey($user, $purpose), 0, now()->addMinutes(10));
 
         try {
             $recipient = Notification::route('mail', $email);
-            $notification = new EmailVerificationOtp($code);
+            $notification = new EmailVerificationOtp($code, $purpose, $user->name);
 
             if (app()->environment('local')) {
                 $recipient->notifyNow($notification);
@@ -64,22 +72,33 @@ class EmailVerificationOtpService
 
     public function verify(User $user, string $email, string $purpose, string $code): bool
     {
+        return $this->consume($user, $email, $purpose, $code) !== null;
+    }
+
+    public function consume(User $user, string $email, string $purpose, string $code): ?array
+    {
         if (preg_match('/^\d{6}$/', $code) !== 1) {
-            return false;
+            return null;
         }
 
         $cacheKey = $this->cacheKey($user, $purpose);
 
-        return Cache::lock($cacheKey.':verify-lock', 10)->get(function () use ($cacheKey, $email, $code): bool {
+        $result = Cache::lock($cacheKey.':verify-lock', 10)->get(function () use ($cacheKey, $email, $code): ?array {
             $challenge = Cache::get($cacheKey);
             if (! $this->matches($challenge, $email) || ! Hash::check($code, $challenge['hash'])) {
-                return false;
+                return null;
             }
 
             Cache::forget($cacheKey);
+            Cache::forget($cacheKey.':attempts');
 
-            return true;
+            return [
+                'email' => $challenge['email'],
+                'context' => is_array($challenge['context'] ?? null) ? $challenge['context'] : [],
+            ];
         });
+
+        return is_array($result) ? $result : null;
     }
 
     public function pendingEmail(User $user, string $purpose): ?string
@@ -91,14 +110,53 @@ class EmailVerificationOtpService
             : null;
     }
 
+    public function pendingContext(User $user, string $purpose): array
+    {
+        $challenge = Cache::get($this->cacheKey($user, $purpose));
+
+        return is_array($challenge) && is_array($challenge['context'] ?? null)
+            ? $challenge['context']
+            : [];
+    }
+
     public function forget(User $user, string $purpose): void
     {
         Cache::forget($this->cacheKey($user, $purpose));
+        Cache::forget($this->attemptsKey($user, $purpose));
+    }
+
+    public function recordFailedAttempt(User $user, string $purpose, int $limit = 5): bool
+    {
+        $cacheKey = $this->cacheKey($user, $purpose);
+        $result = Cache::lock($cacheKey.':verify-lock', 10)->get(function () use ($cacheKey, $user, $purpose, $limit): bool {
+            if (! is_array(Cache::get($cacheKey))) {
+                return false;
+            }
+
+            $attemptsKey = $this->attemptsKey($user, $purpose);
+            Cache::add($attemptsKey, 0, now()->addMinutes(10));
+            $attempts = Cache::increment($attemptsKey);
+            if ($attempts < $limit) {
+                return false;
+            }
+
+            Cache::forget($cacheKey);
+            Cache::forget($attemptsKey);
+
+            return true;
+        });
+
+        return $result === true;
     }
 
     private function cacheKey(User $user, string $purpose): string
     {
         return "hris:email-otp:{$purpose}:{$user->id}";
+    }
+
+    private function attemptsKey(User $user, string $purpose): string
+    {
+        return $this->cacheKey($user, $purpose).':attempts';
     }
 
     private function matches(mixed $challenge, string $email): bool

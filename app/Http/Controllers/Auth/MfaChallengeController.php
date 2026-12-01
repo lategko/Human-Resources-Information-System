@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\PrivilegedMfaChallengeService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -16,13 +17,36 @@ use Illuminate\View\View;
 
 class MfaChallengeController extends Controller
 {
-    public function create(Request $request): View|RedirectResponse
+    public function create(Request $request, PrivilegedMfaChallengeService $mfaChallenge): View|RedirectResponse
     {
         if (! $request->session()->has('hris.mfa.pending_user_id')) {
             return redirect()->route('login');
         }
 
-        return view('auth.mfa-challenge');
+        $user = $this->pendingChallengeUser($request);
+        if (! $user) {
+            return redirect()->route('login')->withErrors([
+                'login' => 'The MFA challenge has expired. Please sign in again.',
+            ]);
+        }
+
+        return view('auth.mfa-challenge', [
+            'resendCooldownSeconds' => $mfaChallenge->resendCooldownSeconds($user),
+        ]);
+    }
+
+    public function resend(Request $request, PrivilegedMfaChallengeService $mfaChallenge): RedirectResponse
+    {
+        $user = $this->pendingChallengeUser($request);
+        if (! $user) {
+            return redirect()->route('login')->withErrors([
+                'login' => 'The MFA challenge has expired. Please sign in again.',
+            ]);
+        }
+
+        $mfaChallenge->resend($user, $request, 'code');
+
+        return back()->with('status', 'A new sign-in verification code was sent to your registered email address.');
     }
 
     public function store(Request $request, AuditLogger $auditLogger): RedirectResponse
@@ -31,11 +55,8 @@ class MfaChallengeController extends Controller
             'code' => ['required', 'string', 'max:255'],
         ]);
 
-        $userId = $request->session()->get('hris.mfa.pending_user_id');
-        $user = $userId ? User::query()->find($userId) : null;
-
-        if (! $user || ! $user->is_active || ! in_array($user->role, ['admin', 'mayor', 'office_head'], true)) {
-            $this->clearPendingChallenge($request);
+        $user = $this->pendingChallengeUser($request);
+        if (! $user) {
             throw ValidationException::withMessages(['code' => 'The MFA challenge has expired. Please sign in again.']);
         }
 
@@ -110,5 +131,19 @@ class MfaChallengeController extends Controller
         $request->session()->forget('hris.mfa.remember');
         $request->session()->forget('hris.mfa.attempts');
         $request->session()->forget('hris.mfa.attempts');
+    }
+
+    private function pendingChallengeUser(Request $request): ?User
+    {
+        $userId = $request->session()->get('hris.mfa.pending_user_id');
+        $user = $userId ? User::query()->find($userId) : null;
+
+        if ($user && $user->is_active && in_array($user->role, ['admin', 'mayor', 'office_head'], true)) {
+            return $user;
+        }
+
+        $this->clearPendingChallenge($request);
+
+        return null;
     }
 }

@@ -122,6 +122,7 @@ const showHrisModal = async (options = {}, confirmation = false) => {
     const type = modalTypes[options.type] ? options.type : 'confirmation';
     const typeInfo = getTypeInfo(type);
     const result = await Swal.fire({
+        position: 'center',
         titleText: options.title ?? (confirmation ? typeInfo.confirmTitle : typeInfo.label),
         text: options.message ?? (confirmation ? typeInfo.confirmMessage : ''),
         icon: options.icon || typeInfo.icon,
@@ -140,17 +141,20 @@ const showHrisModal = async (options = {}, confirmation = false) => {
     return result.isConfirmed;
 };
 
-const toast = Swal.mixin({
-    toast: true,
-    position: 'top-end',
-    showConfirmButton: false,
+const notificationModal = Swal.mixin({
+    toast: false,
+    position: 'center',
+    showConfirmButton: true,
+    confirmButtonText: 'Close',
     showCloseButton: true,
     timerProgressBar: true,
     buttonsStyling: false,
     customClass: {
-        popup: 'hris-swal-toast',
+        popup: 'hris-swal-notification',
         title: 'hris-swal-title',
         htmlContainer: 'hris-swal-message',
+        confirmButton: 'hris-swal-button hris-swal-button-primary',
+        actions: 'hris-swal-actions',
     },
 });
 
@@ -168,7 +172,7 @@ window.hrisNotify = (type, title, message) => {
     window.setTimeout(() => recentToasts.delete(key), 1500);
 
     const isPersistent = notificationType === 'error';
-    toast.fire({
+    notificationModal.fire({
         icon: getTypeInfo(notificationType).icon,
         titleText: String(title || getTypeInfo(notificationType).label),
         text: String(message || ''),
@@ -204,6 +208,7 @@ window.HrisAlerts = {
     }),
     loading: (title = 'Updating HRIS records', message = 'Please wait while the HRIS records are updated.') => {
         return Swal.fire({
+            position: 'center',
             titleText: title,
             text: message,
             allowOutsideClick: false,
@@ -344,13 +349,14 @@ document.addEventListener('submit', (event) => {
     });
 });
 
-const emailVerificationForm = document.querySelector('[data-email-verification-form]');
-if (emailVerificationForm) {
+const otpVerificationForms = document.querySelectorAll('[data-email-verification-form], [data-mfa-verification-form]');
+otpVerificationForms.forEach((emailVerificationForm) => {
     const otpInputs = [...emailVerificationForm.querySelectorAll('[data-otp-digit]')];
     const codeInput = emailVerificationForm.querySelector('[data-otp-code]');
     const otpGroup = emailVerificationForm.querySelector('[data-otp-inputs]');
     const fallbackLabel = emailVerificationForm.querySelector('[data-otp-fallback-label]');
     const clientError = emailVerificationForm.querySelector('[data-otp-client-error]');
+    const recoveryToggle = emailVerificationForm.querySelector('[data-otp-recovery-toggle]');
 
     if (otpInputs.length === 6 && codeInput instanceof HTMLInputElement && otpGroup) {
         codeInput.type = 'hidden';
@@ -358,6 +364,31 @@ if (emailVerificationForm) {
         codeInput.removeAttribute('pattern');
         if (fallbackLabel) fallbackLabel.hidden = true;
         otpGroup.hidden = false;
+        if (recoveryToggle instanceof HTMLButtonElement) {
+            recoveryToggle.hidden = false;
+            recoveryToggle.addEventListener('click', () => {
+                const recoveryMode = !otpGroup.hidden;
+                otpGroup.hidden = recoveryMode;
+                codeInput.type = recoveryMode ? 'text' : 'hidden';
+                codeInput.required = recoveryMode;
+                codeInput.maxLength = recoveryMode ? 255 : 6;
+                codeInput.value = '';
+                if (fallbackLabel) fallbackLabel.hidden = !recoveryMode;
+                recoveryToggle.setAttribute('aria-pressed', String(recoveryMode));
+                recoveryToggle.textContent = recoveryMode
+                    ? 'Use a verification code instead'
+                    : 'Use a recovery code instead';
+                otpInputs.forEach((input) => {
+                    input.value = '';
+                });
+                if (clientError) {
+                    clientError.hidden = true;
+                    clientError.textContent = '';
+                }
+                if (recoveryMode) codeInput.focus();
+                else otpInputs[0].focus();
+            });
+        }
 
         const syncCode = () => {
             codeInput.value = otpInputs.map((input) => input.value).join('');
@@ -424,6 +455,18 @@ if (emailVerificationForm) {
         });
 
         emailVerificationForm.addEventListener('submit', (event) => {
+            if (otpGroup.hidden && recoveryToggle instanceof HTMLButtonElement) {
+                if (codeInput.value.trim()) return;
+
+                event.preventDefault();
+                if (clientError) {
+                    clientError.textContent = 'Enter a recovery code.';
+                    clientError.hidden = false;
+                }
+                codeInput.focus();
+                return;
+            }
+
             syncCode();
             if (/^\d{6}$/.test(codeInput.value)) return;
 
@@ -434,8 +477,10 @@ if (emailVerificationForm) {
             }
             otpInputs.find((input) => !input.value)?.focus();
         }, true);
+
+        if (recoveryToggle instanceof HTMLButtonElement) otpInputs[0].focus();
     }
-}
+});
 
 const emailOtpResendForm = document.querySelector('[data-email-otp-resend]');
 if (emailOtpResendForm) {
@@ -447,6 +492,15 @@ if (emailOtpResendForm) {
     if (resendButton instanceof HTMLButtonElement && countdown) {
         const renderCountdown = () => {
             resendButton.disabled = remaining > 0;
+            if (emailOtpResendForm.dataset.compactCountdown === 'true') {
+                countdown.textContent = remaining > 60
+                    ? `${Math.floor(remaining / 60)} min ${remaining % 60} sec.`
+                    : remaining > 0
+                        ? `${remaining} sec.`
+                        : 'available now';
+                return;
+            }
+
             if (remaining > 0) {
                 const minutes = Math.floor(remaining / 60).toString().padStart(2, '0');
                 const seconds = (remaining % 60).toString().padStart(2, '0');

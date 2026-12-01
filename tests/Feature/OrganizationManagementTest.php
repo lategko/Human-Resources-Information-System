@@ -15,6 +15,37 @@ class OrganizationManagementTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_employee_edit_form_loads_with_the_existing_inactive_department_and_position(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $department = Department::create([
+            'name' => 'Inactive Existing Office',
+            'code' => 'INACTIVE-EDIT',
+            'is_active' => false,
+        ]);
+        $position = Position::create([
+            'department_id' => $department->id,
+            'title' => 'Inactive Existing Position',
+            'is_active' => false,
+        ]);
+        $employee = Employee::create([
+            'department_id' => $department->id,
+            'position_id' => $position->id,
+            'employee_no' => 'EDIT-001',
+            'first_name' => 'Edit',
+            'last_name' => 'Employee',
+            'employment_status' => 'Active',
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('employees.edit', $employee))
+            ->assertOk()
+            ->assertSee('Inactive Existing Office')
+            ->assertSee('Inactive Existing Position')
+            ->assertViewHas('departments', fn ($departments) => $departments->contains('id', $department->id))
+            ->assertViewHas('positions', fn ($positions) => $positions->contains('id', $position->id));
+    }
+
     public function test_department_directory_filters_and_rejects_inactive_office_heads(): void
     {
         $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
@@ -110,6 +141,11 @@ class OrganizationManagementTest extends TestCase
         $response->assertSee('Lourdes Unciano Cepeda')
             ->assertSee('Other Office Head')
             ->assertSee('No Office Head')
+            ->assertSee('Office Head for A Test Treasury Office', false)
+            ->assertSee('value="'.$treasurer->id.'" selected', false)
+            ->assertSee('value="" selected>No Office Head</option>', false)
+            ->assertSee('No eligible Office Head yet.')
+            ->assertSee('Save Changes')
             ->assertViewHas('departments', function ($departments) use ($otherHead, $otherOffice, $treasurer, $treasury, $unassignedOffice): bool {
                 $rows = $departments->getCollection();
                 $treasuryRow = $rows->firstWhere('id', $treasury->id);
@@ -146,9 +182,13 @@ class OrganizationManagementTest extends TestCase
             'code' => $treasury->code,
             'head_user_id' => $treasurer->id,
             'is_active' => '1',
-        ])->assertRedirect();
+        ])->assertRedirect()->assertSessionHas('success');
         $this->assertSame($treasurer->id, $treasury->fresh()->head_user_id);
         $this->assertSame($otherHead->id, $otherOffice->fresh()->head_user_id);
+        $this->get(route('departments.index'))
+            ->assertOk()
+            ->assertSee('Lourdes Unciano Cepeda')
+            ->assertSee('value="'.$treasurer->id.'" selected', false);
     }
 
     public function test_position_directory_filters_by_search_department_salary_grade_and_status(): void

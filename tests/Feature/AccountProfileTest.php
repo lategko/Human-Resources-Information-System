@@ -34,30 +34,107 @@ class AccountProfileTest extends TestCase
         }
     }
 
-    public function test_non_employee_roles_can_update_their_own_account_details_without_changing_role(): void
+    public function test_email_change_challenge_is_branded_and_masks_the_pending_email_for_all_roles(): void
+    {
+        Notification::fake();
+        $emailOtp = app(\App\Services\EmailVerificationOtpService::class);
+
+        foreach (['admin', 'employee', 'office_head', 'mayor'] as $role) {
+            $user = $this->createUser($role);
+            $pendingEmail = 'updated-'.$role.'@example.test';
+            $emailOtp->send($user, $pendingEmail, 'change', 'email');
+            $localPart = explode('@', $pendingEmail, 2)[0];
+            $maskedEmail = substr($localPart, 0, 2)
+                .str_repeat('*', max(3, strlen($localPart) - 2))
+                .'@example.test';
+
+            $response = $this->actingAs($user)
+                ->get(route('account.profile.email-change.challenge'))
+                ->assertOk()
+                ->assertSee('Check Your Email')
+                ->assertSee($maskedEmail)
+                ->assertDontSee($pendingEmail)
+                ->assertSee('Change Email')
+                ->assertSee('Municipality of Camalaniugan')
+                ->assertSee('Human Resource Information System')
+                ->assertSee('data-email-otp-resend', false);
+
+            $this->assertSame(6, substr_count($response->getContent(), 'data-otp-digit'));
+            $this->assertMatchesRegularExpression('/data-cooldown-seconds="[1-9][0-9]*"/', $response->getContent());
+
+            $this->get(route('account.profile.edit', ['changeEmail' => 1]))
+                ->assertOk()
+                ->assertSee('value="'.$pendingEmail.'"', false);
+        }
+    }
+
+    public function test_incomplete_account_change_email_link_returns_to_the_editable_setup_field(): void
+    {
+        Notification::fake();
+        $user = User::create([
+            'name' => 'Incomplete Employee',
+            'email' => 'existing@example.test',
+            'username' => 'incomplete.employee',
+            'password' => 'CurrentPassword123!',
+            'role' => 'employee',
+            'is_active' => true,
+            'must_change_password' => true,
+            'account_setup_completed' => false,
+        ]);
+        app(\App\Services\EmailVerificationOtpService::class)
+            ->send($user, 'pending@example.test', 'change', 'email');
+
+        $this->actingAs($user)
+            ->get(route('account.profile.email-change.challenge'))
+            ->assertOk()
+            ->assertSee(route('account.setup', ['changeEmail' => 1]).'#setup-email', false);
+
+        $this->get(route('account.setup', ['changeEmail' => 1]))
+            ->assertOk()
+            ->assertSee('id="setup-email"', false)
+            ->assertSee('value="pending@example.test"', false)
+            ->assertSee('Back to verification');
+    }
+
+    public function test_non_employee_roles_update_email_only_after_otp_verification(): void
     {
         Notification::fake();
 
         foreach (['office_head', 'mayor'] as $role) {
             $user = $this->createUser($role);
+            $newEmail = 'updated-'.$role.'@example.test';
 
             $this->actingAs($user)->put(route('account.profile.update'), [
                 'name' => 'Updated '.ucfirst($role),
                 'current_password' => 'CurrentPassword123!',
-                'email' => 'updated-'.$role.'@example.test',
+                'email' => $newEmail,
                 'role' => 'employee',
                 'is_active' => false,
                 'can_final_approve' => false,
-            ])->assertRedirect(route('account.profile'));
+            ])->assertRedirect(route('account.profile.email-change.challenge'));
 
             $this->assertDatabaseHas('users', [
                 'id' => $user->id,
                 'name' => 'Updated '.ucfirst($role),
-                'email' => 'updated-'.$role.'@example.test',
+                'email' => $user->email,
                 'role' => $role,
                 'is_active' => true,
                 'can_final_approve' => false,
             ]);
+            $code = null;
+            Notification::assertSentOnDemand(EmailVerificationOtp::class, function ($notification, $channels, $notifiable) use (&$code, $newEmail): bool {
+                if (($notifiable->routes['mail'] ?? null) !== $newEmail) {
+                    return false;
+                }
+
+                $code = $notification->code;
+
+                return true;
+            });
+            $this->post(route('account.profile.email-change.verify'), ['code' => $code])
+                ->assertRedirect(route('account.profile.edit'));
+            $this->assertSame($newEmail, $user->fresh()->email);
+            $this->assertNotNull($user->fresh()->email_verified_at);
         }
     }
 
@@ -83,14 +160,15 @@ class AccountProfileTest extends TestCase
             'name' => $admin->name,
             'email' => $newEmail,
             'current_password' => 'CurrentPassword123!',
-        ])->assertRedirect(route('account.profile.edit'));
+        ])->assertRedirect(route('account.profile.email-change.challenge'));
 
         $this->assertSame($admin->email, $admin->fresh()->email);
         $this->assertSame($verifiedAt->timestamp, $admin->fresh()->email_verified_at->timestamp);
-        $this->get(route('account.profile.edit'))
+        $this->get(route('account.profile.email-change.challenge'))
             ->assertOk()
-            ->assertSee($newEmail)
-            ->assertSee('Your current address');
+            ->assertSee('Check Your Email')
+            ->assertDontSee($newEmail)
+            ->assertSee('Your current email remains active');
 
         $code = null;
         Notification::assertSentOnDemand(EmailVerificationOtp::class, function ($notification, $channels, $notifiable) use (&$code, $newEmail): bool {
@@ -128,7 +206,7 @@ class AccountProfileTest extends TestCase
             'name' => $admin->name,
             'email' => $newEmail,
             'current_password' => 'CurrentPassword123!',
-        ])->assertRedirect(route('account.profile.edit'));
+        ])->assertRedirect(route('account.profile.email-change.challenge'));
 
         $codes = [];
         $captureCode = function ($notification, $channels, $notifiable) use (&$codes, $newEmail): bool {
@@ -177,7 +255,7 @@ class AccountProfileTest extends TestCase
             'name' => $admin->name,
             'email' => $newEmail,
             'current_password' => 'CurrentPassword123!',
-        ])->assertRedirect(route('account.profile.edit'));
+        ])->assertRedirect(route('account.profile.email-change.challenge'));
 
         $code = null;
         Notification::assertSentOnDemand(EmailVerificationOtp::class, function ($notification, $channels, $notifiable) use (&$code, $newEmail): bool {
@@ -200,6 +278,7 @@ class AccountProfileTest extends TestCase
 
     public function test_linked_employee_can_update_only_contact_details_without_changing_permissions(): void
     {
+        Notification::fake();
         $user = $this->createUser('employee');
         $employee = $this->createEmployee($user);
 
@@ -218,7 +297,7 @@ class AccountProfileTest extends TestCase
             'role' => 'admin',
             'is_active' => false,
             'can_final_approve' => true,
-        ])->assertRedirect(route('account.profile'));
+        ])->assertRedirect(route('account.profile.email-change.challenge'));
 
         $this->assertDatabaseHas('employees', [
             'id' => $employee->id,
@@ -231,11 +310,24 @@ class AccountProfileTest extends TestCase
         $this->assertDatabaseHas('users', [
             'id' => $user->id,
             'name' => 'Employee Test User',
-            'email' => 'updated@example.test',
+            'email' => $user->email,
             'role' => 'employee',
             'is_active' => true,
             'can_final_approve' => false,
         ]);
+        $code = null;
+        Notification::assertSentOnDemand(EmailVerificationOtp::class, function ($notification, $channels, $notifiable) use (&$code): bool {
+            if (($notifiable->routes['mail'] ?? null) !== 'updated@example.test') {
+                return false;
+            }
+
+            $code = $notification->code;
+
+            return true;
+        });
+        $this->post(route('account.profile.email-change.verify'), ['code' => $code])
+            ->assertRedirect(route('account.profile.edit'));
+        $this->assertSame('updated@example.test', $user->fresh()->email);
     }
 
     public function test_unlinked_user_can_update_personal_name_and_contact_information_without_changing_role(): void
@@ -346,8 +438,9 @@ class AccountProfileTest extends TestCase
         ])->assertSessionHasErrors('photo');
     }
 
-    public function test_password_change_requires_current_password_and_hashes_new_password(): void
+    public function test_password_change_requires_email_otp_before_saving_and_audits_success(): void
     {
+        Notification::fake();
         $user = $this->createUser('office_head', 'CurrentPassword123!');
         $this->actingAs($user);
 
@@ -356,6 +449,7 @@ class AccountProfileTest extends TestCase
             'new_password' => 'NewSecurePassword123!',
             'new_password_confirmation' => 'NewSecurePassword123!',
         ])->assertSessionHasErrors('current_password');
+        $this->assertTrue(Hash::check('CurrentPassword123!', $user->fresh()->password));
 
         $this->put(route('account.profile.password'), [
             'current_password' => 'CurrentPassword123!',
@@ -363,11 +457,58 @@ class AccountProfileTest extends TestCase
             'new_password_confirmation' => 'NewSecurePassword123!',
         ])->assertRedirect(route('account.profile'));
 
+        $this->assertTrue(Hash::check('CurrentPassword123!', $user->fresh()->password));
+        $code = null;
+        Notification::assertSentOnDemand(EmailVerificationOtp::class, function ($notification, $channels, $notifiable) use (&$code, $user): bool {
+            if (($notifiable->routes['mail'] ?? null) !== $user->email) {
+                return false;
+            }
+
+            $code = $notification->code;
+            $mail = $notification->toMail($notifiable);
+            $this->assertSame('Camalaniugan HRIS | Confirm Your Password Change', $mail->subject);
+            $this->assertStringContainsString('password change', view($mail->view['html'], $mail->viewData)->render());
+
+            return true;
+        });
+
+        $this->post(route('account.profile.password.verify'), ['code' => '000000'])
+            ->assertSessionHasErrors('code');
+        $this->assertTrue(Hash::check('CurrentPassword123!', $user->fresh()->password));
+
+        $this->post(route('account.profile.password.verify'), ['code' => $code])
+            ->assertRedirect(route('account.profile'));
         $this->assertTrue(Hash::check('NewSecurePassword123!', $user->fresh()->password));
+        $this->assertDatabaseHas('audit_logs', [
+            'user_id' => $user->id,
+            'action' => 'account.password_updated',
+        ]);
+        $this->post(route('account.profile.password.verify'), ['code' => $code])
+            ->assertSessionHasErrors('code');
+    }
+
+    public function test_profile_edit_submission_cannot_change_password_without_the_password_otp_route(): void
+    {
+        Notification::fake();
+        $user = $this->createUser('employee', 'CurrentPassword123!');
+
+        $this->actingAs($user)->put(route('account.profile.update'), [
+            'name' => $user->name,
+            'username' => $user->username,
+            'email' => $user->email,
+            'current_password' => 'CurrentPassword123!',
+            'new_password' => 'UnverifiedPassword123!',
+            'new_password_confirmation' => 'UnverifiedPassword123!',
+        ])->assertRedirect(route('account.profile'));
+
+        $this->assertTrue(Hash::check('CurrentPassword123!', $user->fresh()->password));
+        $this->assertFalse(Hash::check('UnverifiedPassword123!', $user->fresh()->password));
+        Notification::assertNothingSent();
     }
 
     public function test_password_change_invalidates_other_database_sessions_and_rotates_remember_token(): void
     {
+        Notification::fake();
         $user = $this->createUser('office_head', 'CurrentPassword123!');
         $originalRememberToken = $user->remember_token;
         $this->actingAs($user);
@@ -399,10 +540,94 @@ class AccountProfileTest extends TestCase
             ])
             ->assertRedirect(route('account.profile'));
 
+        $code = null;
+        Notification::assertSentOnDemand(EmailVerificationOtp::class, function ($notification, $channels, $notifiable) use (&$code, $user): bool {
+            if (($notifiable->routes['mail'] ?? null) !== $user->email) {
+                return false;
+            }
+
+            $code = $notification->code;
+
+            return true;
+        });
+        $this->post(route('account.profile.password.verify'), ['code' => $code])
+            ->assertRedirect(route('account.profile'));
+
         $user->refresh();
         $this->assertTrue(Hash::check('NewSecurePassword123!', $user->password));
         $this->assertNotSame($originalRememberToken, $user->remember_token);
         $this->assertDatabaseMissing('sessions', ['id' => 'stolen-session']);
+    }
+
+    public function test_password_change_requires_a_registered_email_address(): void
+    {
+        Notification::fake();
+        $user = $this->createUser('employee', 'CurrentPassword123!');
+        $user->forceFill(['email' => null])->save();
+
+        $this->actingAs($user)->put(route('account.profile.password'), [
+            'current_password' => 'CurrentPassword123!',
+            'new_password' => 'NewSecurePassword123!',
+            'new_password_confirmation' => 'NewSecurePassword123!',
+        ])->assertSessionHasErrors([
+            'email' => 'Add a registered email address before requesting a password change so a security code can be sent.',
+        ]);
+
+        $this->assertTrue(Hash::check('CurrentPassword123!', $user->fresh()->password));
+        Notification::assertNothingSent();
+    }
+
+    public function test_expired_password_change_code_does_not_change_password(): void
+    {
+        Notification::fake();
+        $user = $this->createUser('employee', 'CurrentPassword123!');
+        $this->actingAs($user)->put(route('account.profile.password'), [
+            'current_password' => 'CurrentPassword123!',
+            'new_password' => 'NewSecurePassword123!',
+            'new_password_confirmation' => 'NewSecurePassword123!',
+        ])->assertRedirect(route('account.profile'));
+
+        $code = null;
+        Notification::assertSentOnDemand(EmailVerificationOtp::class, function ($notification, $channels, $notifiable) use (&$code, $user): bool {
+            if (($notifiable->routes['mail'] ?? null) !== $user->email || $notification->purpose !== 'password-change') {
+                return false;
+            }
+
+            $code = $notification->code;
+
+            return true;
+        });
+
+        $this->travel(11)->minutes();
+        $this->post(route('account.profile.password.verify'), ['code' => $code])
+            ->assertSessionHasErrors('code');
+
+        $this->assertTrue(Hash::check('CurrentPassword123!', $user->fresh()->password));
+        $this->assertFalse(Hash::check('NewSecurePassword123!', $user->fresh()->password));
+    }
+
+    public function test_password_change_code_is_limited_to_five_incorrect_attempts(): void
+    {
+        Notification::fake();
+        $user = $this->createUser('employee', 'CurrentPassword123!');
+        $this->actingAs($user)->put(route('account.profile.password'), [
+            'current_password' => 'CurrentPassword123!',
+            'new_password' => 'NewSecurePassword123!',
+            'new_password_confirmation' => 'NewSecurePassword123!',
+        ])->assertRedirect(route('account.profile'));
+
+        for ($attempt = 0; $attempt < 4; $attempt++) {
+            $this->post(route('account.profile.password.verify'), ['code' => '000000'])
+                ->assertSessionHasErrors('code');
+        }
+
+        $this->post(route('account.profile.password.verify'), ['code' => '000000'])
+            ->assertSessionHasErrors([
+                'code' => 'Too many incorrect security codes. Submit your password change again to request a new code.',
+            ]);
+
+        $this->assertTrue(Hash::check('CurrentPassword123!', $user->fresh()->password));
+        $this->assertNull(app(\App\Services\EmailVerificationOtpService::class)->pendingEmail($user, 'password-change'));
     }
 
     public function test_privileged_user_can_generate_and_employee_cannot_generate_recovery_codes(): void

@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light">
-    <title>Verify Your Email Address · Camalaniugan HRIS</title>
+    <title>{{ $heading }} · Camalaniugan HRIS</title>
     <style>
         @media only screen and (max-width: 620px) {
             .email-shell { padding: 20px 10px !important; }
@@ -40,23 +40,23 @@
                                 Account Security
                             </p>
                             <h1 style="margin:0; color:#092c54; font-size:27px; font-weight:700; letter-spacing:-0.4px; line-height:1.25;">
-                                Verify Your Email Address
+                                {{ $heading }}
                             </h1>
                             <p style="margin:22px 0 0; color:#263b55; font-size:15px; line-height:1.7;">
-                                Hello, Admin!
+                                {{ $greeting }}
                             </p>
                             <p style="margin:12px 0 0; color:#52657d; font-size:15px; line-height:1.7;">
-                                Thank you for registering your email address with the Municipality of Camalaniugan Human Resource Information System.
+                                {{ $bodyMessage }}
                             </p>
                             <p style="margin:14px 0 0; color:#52657d; font-size:15px; line-height:1.7;">
-                                To complete the email verification process, please enter the verification code below.
+                                {{ $instruction }}
                             </p>
 
                             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; margin-top:26px; border-collapse:separate; border-spacing:0; background-color:#edf5ff; border:1px solid #d8e8ff; border-radius:10px;">
                                 <tr>
                                     <td align="center" style="padding:22px 14px 24px;">
                                         <p style="margin:0; color:#536b88; font-size:10px; font-weight:bold; letter-spacing:1.8px; line-height:1.5; text-transform:uppercase;">
-                                            Your Verification Code
+                                            {{ $label }}
                                         </p>
                                         <p class="email-code-value" style="margin:12px 0 0; color:#092c54; font-size:38px; font-weight:bold; letter-spacing:10px; line-height:1.2;">
                                             {{ $code }}
@@ -69,7 +69,7 @@
                                 This verification code expires in 10 minutes and can only be used once.
                             </p>
                             <p style="margin:18px 0 0; color:#52657d; font-size:13px; line-height:1.7;">
-                                If you did not request this verification code, you may safely ignore this email.
+                                {{ $securityNotice }}
                             </p>
                         </td>
                     </tr>

@@ -93,18 +93,40 @@
             @endif
 
             <section id="change-password" class="panel form-panel account-password-panel">
-                <div class="panel-heading"><div><h2>Change password</h2><p>Use your current password to set a new password of at least 12 characters.</p></div></div>
-                <form method="POST" action="{{ route('account.profile.password') }}" data-confirm-type="warning" data-confirm-title="Change Account Password?" data-confirm-message="Your current password will be replaced with the new password entered here." data-confirm-text="Change Password">
-                    @csrf @method('PUT')
-                    <div class="form-grid">
-                        <label class="field-span">Current password<input type="password" name="current_password" autocomplete="current-password" required></label>
-                        <label>New password<input type="password" name="new_password" autocomplete="new-password" minlength="12" required></label>
-                        <label>Confirm new password<input type="password" name="new_password_confirmation" autocomplete="new-password" minlength="12" required></label>
+                @if($pendingPasswordEmail)
+                    <div class="panel-heading"><div><h2>Verify password change</h2><p>A security code was sent to {{ $pendingPasswordEmail }}. Your current password remains active until the code is confirmed.</p></div></div>
+                    <form method="POST" action="{{ route('account.profile.password.verify') }}" class="form-stack">
+                        @csrf
+                        <label for="password-change-code">Six-digit security code
+                            <input id="password-change-code" type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
+                        </label>
+                        @error('code')<span class="field-error" role="alert">{{ $message }}</span>@enderror
+                        @error('email')<span class="field-error" role="alert">{{ $message }}</span>@enderror
+                        <div class="form-actions"><button class="button button-primary" type="submit">Verify password change</button></div>
+                    </form>
+                    <div x-data="{ seconds: {{ (int) $passwordResendCooldownSeconds }} }" x-init="if (seconds > 0) { const timer = setInterval(() => { if (seconds > 0) seconds--; else clearInterval(timer); }, 1000); }">
+                        <form method="POST" action="{{ route('account.profile.password.resend') }}">
+                            @csrf
+                            <button class="button button-outline" type="submit" :disabled="seconds > 0">
+                                Resend security code <span x-show="seconds > 0">in <span x-text="seconds"></span>s</span>
+                            </button>
+                        </form>
                     </div>
-                    @error('current_password')<span class="field-error" role="alert">{{ $message }}</span>@enderror
-                    @error('new_password')<span class="field-error" role="alert">{{ $message }}</span>@enderror
-                    <div class="form-actions"><button class="button button-primary" type="submit" data-loading-text="Changing…">Change password</button></div>
-                </form>
+                @else
+                    <div class="panel-heading"><div><h2>Change password</h2><p>Use your current password to request a security code. Your new password is applied only after the code is verified.</p></div></div>
+                    <form method="POST" action="{{ route('account.profile.password') }}" data-confirm-type="warning" data-confirm-title="Change Account Password?" data-confirm-message="A security code will be sent to your registered email. Your password will change only after verification." data-confirm-text="Request Security Code">
+                        @csrf @method('PUT')
+                        <div class="form-grid">
+                            <label class="field-span">Current password<input type="password" name="current_password" autocomplete="current-password" required></label>
+                            <label>New password<input type="password" name="new_password" autocomplete="new-password" minlength="12" required></label>
+                            <label>Confirm new password<input type="password" name="new_password_confirmation" autocomplete="new-password" minlength="12" required></label>
+                        </div>
+                        @error('current_password')<span class="field-error" role="alert">{{ $message }}</span>@enderror
+                        @error('new_password')<span class="field-error" role="alert">{{ $message }}</span>@enderror
+                        @error('email')<span class="field-error" role="alert">{{ $message }}</span>@enderror
+                        <div class="form-actions"><button class="button button-primary" type="submit" data-loading-text="Sending…">Request security code</button></div>
+                    </form>
+                @endif
             </section>
 
             @if(in_array($user->role, ['admin', 'mayor', 'office_head'], true))

@@ -33,6 +33,40 @@ class EmailVerificationController extends Controller
         ]);
     }
 
+    public function emailChangeChallenge(Request $request, EmailVerificationOtpService $emailOtp): View|RedirectResponse
+    {
+        $user = $request->user();
+        $pendingEmail = $emailOtp->pendingEmail($user, 'change');
+
+        if (! $pendingEmail) {
+            $destination = ! $user->isAdministrator()
+                && (! $user->account_setup_completed || $user->must_change_password)
+                ? 'account.setup'
+                : 'account.profile.edit';
+
+            return redirect()->route($destination)->with(
+                'status',
+                'There is no active email verification request. Submit a new email address to start verification.'
+            );
+        }
+
+        $accountSetupIncomplete = ! $user->isAdministrator()
+            && (! $user->account_setup_completed || $user->must_change_password);
+        $changeEmailUrl = $accountSetupIncomplete
+            ? route('account.setup', ['changeEmail' => 1]).'#setup-email'
+            : route('account.profile.edit', ['changeEmail' => 1]).'#account-email';
+
+        return view('account.email-change-challenge', [
+            'user' => $user,
+            'pendingEmail' => $pendingEmail,
+            'resendCooldownSeconds' => $emailOtp->resendCooldownSeconds($user, 'change'),
+            'changeEmailUrl' => $changeEmailUrl,
+            'closeUrl' => $accountSetupIncomplete
+                ? route('account.setup', ['changeEmail' => 1])
+                : route('account.profile'),
+        ]);
+    }
+
     public function verifyInitial(
         Request $request,
         EmailVerificationOtpService $emailOtp,
@@ -135,6 +169,8 @@ class EmailVerificationController extends Controller
         });
 
         $request->session()->forget('hris.email_change.attempts');
+        $request->session()->forget('hris.password_change.attempts');
+        $emailOtp->forget($user, 'password-change');
         $user->refresh();
         event(new Verified($user));
         $auditLogger->record('account.email_changed', $user);
@@ -229,20 +265,15 @@ class EmailVerificationController extends Controller
         User $user,
         string $purpose,
     ): never {
-        $attemptKey = $purpose === 'initial'
-            ? 'hris.email_verification.attempts'
-            : 'hris.email_change.attempts';
-        $attempts = (int) $request->session()->get($attemptKey, 0) + 1;
-        $request->session()->put($attemptKey, $attempts);
-
-        if ($attempts >= 5) {
-            $emailOtp->forget($user, $purpose);
-            $request->session()->forget($attemptKey);
+        if ($emailOtp->recordFailedAttempt($user, $purpose)) {
             if ($purpose === 'initial') {
                 $request->session()->forget([
                     'hris.email_verification.pending_user_id',
+                    'hris.email_verification.attempts',
                     'hris.email_verification.remember',
                 ]);
+            } else {
+                $request->session()->forget('hris.email_change.attempts');
             }
 
             throw ValidationException::withMessages([

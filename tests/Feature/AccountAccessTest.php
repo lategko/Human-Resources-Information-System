@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\User;
+use App\Notifications\EmailVerificationOtp;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -26,6 +27,26 @@ class AccountAccessTest extends TestCase
             ->assertDontSee('All Rights Reserved')
             ->assertSee('password-toggle')
             ->assertSee('x-text="showPassword ? \'Hide\' : \'Show\'"', false);
+    }
+
+    public function test_mfa_challenge_uses_the_branded_otp_screen_and_keeps_recovery_code_support(): void
+    {
+        $user = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+
+        $response = $this->withSession(['hris.mfa.pending_user_id' => $user->id])
+            ->get(route('mfa.verify'))
+            ->assertOk()
+            ->assertSee('Municipality of Camalaniugan')
+            ->assertSee('Human Resource Information System')
+            ->assertSee('Enter verification code')
+            ->assertSee(route('mfa.verify.store'), false)
+            ->assertSee(route('mfa.verify.resend'), false)
+            ->assertSee('data-mfa-verification-form', false)
+            ->assertSee('data-otp-recovery-toggle', false)
+            ->assertSee('data-email-otp-resend', false)
+            ->assertSee('Use a recovery code instead');
+
+        $this->assertSame(6, substr_count($response->getContent(), 'data-otp-digit'));
     }
 
     public function test_each_role_logs_in_to_its_assigned_dashboard_and_logout_invalidates_the_session(): void
@@ -402,6 +423,7 @@ class AccountAccessTest extends TestCase
 
     public function test_account_edit_updates_the_existing_user_and_preserves_its_employee_relationship(): void
     {
+        Notification::fake();
         $department = Department::create(['name' => 'Finance']);
         $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
         $account = User::factory()->create(['role' => 'employee', 'is_active' => true]);
@@ -423,10 +445,27 @@ class AccountAccessTest extends TestCase
 
         $this->assertDatabaseHas('users', [
             'id' => $account->id,
-            'email' => 'updated-admin@example.test',
+            'email' => $account->email,
             'role' => 'employee',
         ]);
         $this->assertSame($account->id, $employee->fresh()->user_id);
+        $this->assertSame(0, User::where('email', 'updated-admin@example.test')->count());
+        $code = null;
+        Notification::assertSentOnDemand(EmailVerificationOtp::class, function ($notification, $channels, $notifiable) use (&$code): bool {
+            if (($notifiable->routes['mail'] ?? null) !== 'updated-admin@example.test') {
+                return false;
+            }
+
+            $code = $notification->code;
+
+            return true;
+        });
+
+        $this->actingAs($account)
+            ->post(route('account.profile.email-change.verify'), ['code' => $code])
+            ->assertRedirect(route('account.profile.edit'));
+        $this->assertSame('updated-admin@example.test', $account->fresh()->email);
+        $this->assertNotNull($account->fresh()->email_verified_at);
         $this->assertSame(1, User::where('email', 'updated-admin@example.test')->count());
     }
 

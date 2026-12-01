@@ -211,11 +211,42 @@ class EmployeeWorkbookImportTest extends TestCase
         $this->assertTrue($employee->user->fresh()->must_change_password);
 
         $setupData['new_password_confirmation'] = $setupData['new_password'];
+        $setupData['email'] = 'setup.employee@example.test';
         $this->put(route('account.setup.update'), $setupData)
+            ->assertRedirect(route('account.profile.email-change.challenge'));
+        $emailCode = null;
+        Notification::assertSentOnDemand(\App\Notifications\EmailVerificationOtp::class, function ($notification, $channels, $notifiable) use (&$emailCode): bool {
+            if (($notifiable->routes['mail'] ?? null) !== 'setup.employee@example.test' || $notification->purpose !== 'change') {
+                return false;
+            }
+
+            $emailCode = $notification->code;
+
+            return true;
+        });
+        $this->post(route('account.profile.email-change.verify'), ['code' => $emailCode])
+            ->assertRedirect(route('account.profile.edit'));
+
+        $this->put(route('account.setup.update'), $setupData)
+            ->assertRedirect(route('account.setup'));
+        $passwordCode = null;
+        Notification::assertSentOnDemand(\App\Notifications\EmailVerificationOtp::class, function ($notification, $channels, $notifiable) use (&$passwordCode): bool {
+            if (($notifiable->routes['mail'] ?? null) !== 'setup.employee@example.test' || $notification->purpose !== 'password-change') {
+                return false;
+            }
+
+            $passwordCode = $notification->code;
+
+            return true;
+        });
+        $this->assertTrue(Hash::check($temporaryPassword, $employee->user->fresh()->password));
+        $this->post(route('account.profile.password.verify'), ['code' => $passwordCode])
             ->assertRedirect(route('dashboard'));
         $employee->user->refresh();
         $this->assertFalse($employee->user->must_change_password);
         $this->assertTrue($employee->user->account_setup_completed);
+        $this->assertSame('setup.employee@example.test', $employee->user->email);
+        $this->assertNotNull($employee->user->email_verified_at);
         $this->assertTrue(Hash::check('EmployeeNewSecurePass123!', $employee->user->password));
         $this->assertFalse(Hash::check($temporaryPassword, $employee->user->password));
 

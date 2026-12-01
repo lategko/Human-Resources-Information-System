@@ -939,6 +939,57 @@ button,
 .credit-row > strong small {
     display: inline;
 }
+.credit-import-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
+    gap: 12px;
+}
+.credit-import-stat-grid > article {
+    display: grid;
+    align-content: space-between;
+    gap: 8px;
+    min-width: 0;
+    min-height: 84px;
+    padding: 14px;
+    border: 1px solid #e6ebef;
+    border-radius: 9px;
+    background: #fff;
+}
+.credit-import-stat-grid > article > span {
+    color: #64748b;
+    font-size: 11px;
+    font-weight: 600;
+}
+.credit-import-stat-grid > article > strong {
+    color: var(--navy);
+    font-size: 20px;
+    font-variant-numeric: tabular-nums;
+}
+.credit-import-instructions {
+    display: grid;
+    gap: 10px;
+    margin: 0 0 18px;
+    padding-left: 22px;
+    color: #526579;
+    font-size: 13px;
+    line-height: 1.55;
+}
+.credit-import-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    margin-top: 16px;
+    color: #526579;
+    font-size: 12px;
+}
+.credit-import-errors {
+    min-width: 180px;
+    margin: 0;
+    padding-left: 18px;
+    color: #9f1239;
+    font-size: 11px;
+    line-height: 1.45;
+}
 .application-row {
     min-width: 0;
 }
@@ -1646,6 +1697,24 @@ tbody tr:last-child td {
 .inline-edit-card input,
 .inline-edit-card select {
     min-height: 32px;
+}
+.department-office-head-field {
+    min-width: 0;
+}
+.department-office-head-field > select {
+    width: 100%;
+    min-width: 0;
+}
+.department-office-head-help {
+    display: block;
+    margin-top: 6px;
+    color: #64748b;
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 1.4;
+}
+html[data-theme="dark"] .app-shell .department-office-head-help {
+    color: #a7b6c8;
 }
 .settings-list {
     display: grid;
@@ -11087,7 +11156,7 @@ html[data-theme="dark"] .app-shell .import-summary-group details {
 }
 
 .swal2-popup.hris-swal-popup,
-.swal2-popup.hris-swal-toast {
+.swal2-popup.hris-swal-notification {
     max-width: calc(100vw - 32px);
     border: 1px solid #e2e8f0;
     border-radius: 16px;
@@ -11100,9 +11169,10 @@ html[data-theme="dark"] .app-shell .import-summary-group details {
     padding: 1.5rem;
 }
 
-.swal2-popup.hris-swal-toast {
-    width: min(420px, calc(100vw - 32px));
-    padding: 0.9rem 1rem;
+.swal2-popup.hris-swal-notification {
+    width: min(440px, calc(100vw - 32px));
+    padding: 1.5rem;
+    text-align: center;
 }
 
 .swal2-popup .hris-swal-title {
@@ -11177,7 +11247,7 @@ html[data-theme="dark"] .app-shell .import-summary-group details {
 }
 
 html[data-theme="dark"] .swal2-popup.hris-swal-popup,
-html[data-theme="dark"] .swal2-popup.hris-swal-toast {
+html[data-theme="dark"] .swal2-popup.hris-swal-notification {
     border-color: #334155;
     box-shadow: 0 22px 65px rgb(0 0 0 / 45%);
 }
@@ -11743,10 +11813,68 @@ html[data-theme="dark"] .swal2-popup .swal2-loader {
     box-shadow: 0 20px 55px rgb(9 44 84 / 9%);
 }
 
+.email-change-verification-card {
+    position: relative;
+    width: min(100%, 560px);
+}
+
+.mfa-verification-card {
+    position: relative;
+    width: min(100%, 500px);
+    padding: clamp(22px, 3vw, 30px);
+}
+
+.mfa-verification-card .verification-illustration {
+    width: 108px;
+    height: 92px;
+    margin: 18px auto 14px;
+}
+
+.mfa-verification-card .verification-illustration svg {
+    width: 100px;
+    height: 76px;
+}
+
+.mfa-verification-card .verification-form {
+    margin-top: 20px;
+}
+
+.mfa-verification-card .verification-security-note {
+    margin-top: 16px;
+    padding: 12px 13px;
+}
+
+.verification-close {
+    position: absolute;
+    top: 17px;
+    right: 17px;
+    display: grid;
+    width: 36px;
+    height: 36px;
+    place-items: center;
+    border: 1px solid #e1e8f0;
+    border-radius: 50%;
+    background: #fff;
+    color: #64748b;
+    transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.verification-close:hover {
+    border-color: #cbd9e8;
+    background: #f5f8fc;
+    color: #17324d;
+}
+
+.verification-close svg {
+    width: 17px;
+    height: 17px;
+}
+
 .verification-brand {
     display: flex;
     align-items: center;
     gap: 14px;
+    padding-right: 36px;
 }
 
 .verification-brand-accent {
@@ -11755,6 +11883,17 @@ html[data-theme="dark"] .swal2-popup .swal2-loader {
     flex: 0 0 4px;
     border-radius: 99px;
     background: #f4b942;
+}
+
+.verification-brand-logo {
+    width: 46px;
+    height: 46px;
+    flex: 0 0 46px;
+    object-fit: contain;
+}
+
+.verification-brand-copy {
+    min-width: 0;
 }
 
 .verification-municipality,
@@ -11811,6 +11950,86 @@ html[data-theme="dark"] .swal2-popup .swal2-loader {
     color: #53657b;
     font-size: 14px;
     line-height: 1.7;
+}
+
+.verification-illustration {
+    display: grid;
+    width: 122px;
+    height: 106px;
+    margin: 24px auto 17px;
+    place-items: center;
+    border: 1px solid #e0ebf8;
+    border-radius: 30px;
+    background: #f4f8fd;
+}
+
+.verification-illustration svg {
+    display: block;
+    width: 112px;
+    height: 84px;
+}
+
+.email-change-verification-card .verification-eyebrow,
+.email-change-verification-card h1,
+.email-change-verification-card .verification-intro,
+.mfa-verification-card .verification-eyebrow,
+.mfa-verification-card h1,
+.mfa-verification-card .verification-intro {
+    text-align: center;
+}
+
+.verification-recovery-toggle {
+    display: block;
+    margin: 14px auto 0;
+    padding: 5px 8px;
+    border: 0;
+    background: transparent;
+    color: #15509b;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
+    transition: color 150ms ease;
+}
+
+.verification-recovery-toggle:hover {
+    color: #092c54;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.verification-recovery-toggle[hidden] {
+    display: none !important;
+}
+
+.email-change-verification-card .verification-address {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.verification-address-details {
+    display: grid;
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 5px;
+}
+
+.verification-change-email {
+    flex: 0 0 auto;
+    color: #15509b;
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none;
+    text-underline-offset: 3px;
+}
+
+.verification-change-email:hover {
+    color: #092c54;
+    text-decoration: underline;
 }
 
 .verification-address {
@@ -12016,6 +12235,38 @@ html[data-theme="dark"] .swal2-popup .swal2-loader {
     text-align: center;
 }
 
+.verification-resend-compact {
+    margin-top: 15px;
+    text-align: center;
+}
+
+.verification-resend-compact .verification-resend-button {
+    display: inline-flex;
+    width: auto;
+    min-height: 0;
+    padding: 4px 8px;
+    border: 0;
+    background: transparent;
+    color: #15509b;
+}
+
+.verification-resend-compact .verification-resend-button:hover:not(:disabled) {
+    border: 0;
+    background: transparent;
+    color: #092c54;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.verification-resend-compact .verification-resend-button:disabled {
+    color: #6b7b8f;
+    opacity: 0.75;
+}
+
+.verification-resend-compact .verification-countdown {
+    margin-top: 2px;
+}
+
 .verification-security-note {
     margin-top: 22px;
     padding: 14px 15px;
@@ -12081,8 +12332,28 @@ html[data-theme="dark"] .swal2-popup .swal2-loader {
         border-radius: 16px;
     }
 
+    .email-change-verification-card {
+        padding: 25px 18px;
+    }
+
+    .mfa-verification-card {
+        padding: 22px 18px;
+    }
+
+    .verification-close {
+        top: 13px;
+        right: 13px;
+    }
+
     .verification-brand {
         gap: 11px;
+        padding-right: 28px;
+    }
+
+    .verification-brand-logo {
+        width: 40px;
+        height: 40px;
+        flex-basis: 40px;
     }
 
     .verification-municipality {
@@ -12097,6 +12368,10 @@ html[data-theme="dark"] .swal2-popup .swal2-loader {
         height: 48px;
         border-radius: 9px;
         font-size: 20px;
+    }
+
+    .verification-illustration {
+        margin-top: 20px;
     }
 
     .verification-footer {

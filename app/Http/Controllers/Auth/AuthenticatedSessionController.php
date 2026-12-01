@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\AuditLogger;
-use App\Services\EmailVerificationOtpService;
 use App\Services\PrivilegedMfaChallengeService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -25,7 +24,6 @@ class AuthenticatedSessionController extends Controller
     public function store(
         Request $request,
         AuditLogger $auditLogger,
-        EmailVerificationOtpService $emailVerificationOtp,
         PrivilegedMfaChallengeService $mfaChallenge,
     ): RedirectResponse {
         $legacyEmailInput = ! $request->filled('login') && $request->has('email');
@@ -54,25 +52,10 @@ class AuthenticatedSessionController extends Controller
 
         $errorField = $legacyEmailInput ? 'email' : 'login';
 
-        if ($user->isAdministrator() && ! $user->hasVerifiedEmail()) {
+        if (in_array($user->role, ['admin', 'mayor', 'office_head'], true)) {
             if (! filled($user->email)) {
                 throw ValidationException::withMessages([
-                    $errorField => 'A registered email address is required before Admin sign-in can continue.',
-                ]);
-            }
-
-            $emailVerificationOtp->send($user, $user->email, 'initial', $errorField);
-            $request->session()->put('hris.email_verification.pending_user_id', $user->id);
-            $request->session()->put('hris.email_verification.attempts', 0);
-            $request->session()->put('hris.email_verification.remember', $request->boolean('remember'));
-
-            return redirect()->route('email.verify.otp');
-        }
-
-        if (in_array($user->role, ['admin', 'mayor', 'office_head'], true)) {
-            if (! filled($user->email) || ! $user->hasVerifiedEmail()) {
-                throw ValidationException::withMessages([
-                    $errorField => 'A verified email address is required for privileged account login.',
+                    $errorField => 'A registered email address is required for privileged account login verification.',
                 ]);
             }
 

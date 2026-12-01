@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Employee;
 use App\Models\LeaveCredit;
+use App\Models\LeaveCreditImport;
 use App\Models\LeaveCreditTransaction;
 use App\Models\Department;
 use App\Models\LeaveType;
@@ -56,6 +57,53 @@ class LeaveCreditController extends Controller
             $query->whereHas('employee', fn ($employee) => $employee->where('employment_status', $filters['employment_status']));
         }
 
+        $employeeBalances = null;
+        $employeeCreditSummary = null;
+        $importHistory = null;
+        $lastImportAt = null;
+        if (! $mine) {
+            $regularLeaveTypeIds = LeaveType::query()->whereIn('code', ['VACATION', 'SICK'])->pluck('id');
+            $employeeQuery = Employee::query()
+                ->whereNull('archived_at')
+                ->with(['department', 'leaveCredits.leaveType']);
+
+            if (filled($filters['q'] ?? null)) {
+                $search = trim($filters['q']);
+                $employeeQuery->where(fn ($employee) => $employee
+                    ->where('employee_no', 'like', "%{$search}%")
+                    ->orWhere('first_name', 'like', "%{$search}%")
+                    ->orWhere('middle_name', 'like', "%{$search}%")
+                    ->orWhere('last_name', 'like', "%{$search}%"));
+            }
+            if (isset($filters['department_id'])) {
+                $employeeQuery->where('department_id', $filters['department_id']);
+            }
+            if (isset($filters['employment_status'])) {
+                $employeeQuery->where('employment_status', $filters['employment_status']);
+            }
+
+            $employeeBalances = $employeeQuery
+                ->orderBy('employee_no')
+                ->paginate(15, ['*'], 'employee_page')
+                ->withQueryString();
+            $totalEmployees = Employee::query()->whereNull('archived_at')->count();
+            $employeesWithLeaveRecords = Employee::query()
+                ->whereNull('archived_at')
+                ->whereHas('leaveCredits', fn ($credits) => $credits->whereIn('leave_type_id', $regularLeaveTypeIds))
+                ->count();
+            $employeeCreditSummary = [
+                'total' => $totalEmployees,
+                'with_records' => $employeesWithLeaveRecords,
+                'without_records' => max(0, $totalEmployees - $employeesWithLeaveRecords),
+            ];
+            $lastImportAt = LeaveCreditImport::query()->whereNotNull('imported_at')->max('imported_at');
+            $importHistory = LeaveCreditImport::query()
+                ->with('uploader')
+                ->latest()
+                ->paginate(10, ['*'], 'import_page')
+                ->withQueryString();
+        }
+
         return view('leave-credits.index', [
             'credits' => $query->latest()->paginate(25)->withQueryString(),
             'isPersonalView' => $mine,
@@ -72,11 +120,15 @@ class LeaveCreditController extends Controller
                 ? LeaveType::where('is_active', true)->orderBy('sort_order')->get()
                 : collect(),
             'departments' => ! $mine && $user->canManageHr()
-                ? Department::where('is_active', true)->orderBy('name')->get()
+                ? Department::orderBy('name')->get()
                 : collect(),
             'employmentStatuses' => ! $mine && $user->canManageHr()
                 ? Employee::query()->whereNull('archived_at')->distinct()->orderBy('employment_status')->pluck('employment_status')
                 : collect(),
+            'employeeBalances' => $employeeBalances,
+            'employeeCreditSummary' => $employeeCreditSummary,
+            'importHistory' => $importHistory,
+            'lastImportAt' => $lastImportAt,
         ]);
     }
 

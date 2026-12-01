@@ -28,9 +28,20 @@
             <div class="department-edit-grid">@foreach($departments as $department)
                 <form class="inline-edit-card" method="POST" action="{{ route('departments.update', $department) }}" data-confirm-type="form" data-confirm-title="Save Department Changes?" data-confirm-message="Save the department details, active status, and Office Head assignment for {{ $department->name }}?" data-confirm-text="Save Changes">@csrf @method('PUT')
                     <b>{{ $department->name }}</b><input name="name" value="{{ $department->name }}" required><input name="code" value="{{ $department->code }}" placeholder="Code">
-                    <select name="head_user_id"><option value="">No Office Head</option>@foreach($department->eligibleOfficeHeads as $head)<option value="{{ $head->id }}" @selected((int) $department->head_user_id === (int) $head->id)>{{ $head->employee->full_name }}</option>@endforeach</select>
+                    <label class="department-office-head-field">
+                        Office Head
+                        <select name="head_user_id" aria-label="Office Head for {{ $department->name }}">
+                            <option value="" @selected(! $department->head_user_id)>No Office Head</option>
+                            @foreach($department->eligibleOfficeHeads as $head)
+                                <option value="{{ $head->id }}" @selected((int) $department->head_user_id === (int) $head->id)>{{ $head->employee->full_name }}</option>
+                            @endforeach
+                        </select>
+                        @if($department->eligibleOfficeHeads->isEmpty())
+                            <small class="department-office-head-help">No eligible Office Head yet. An active employee with an account must hold an HR-approved Office Head position in this department first.</small>
+                        @endif
+                    </label>
                     <input type="hidden" name="is_active" value="0"><label class="checkbox-label"><input type="checkbox" name="is_active" value="1" @checked($department->is_active)> Active</label>
-                    <button class="button button-outline" type="submit" data-loading-text="Saving…">Save changes</button>
+                    <button class="button button-outline" type="submit" data-loading-text="Saving…">Save Changes</button>
                 </form>
             @endforeach</div>
         </section>

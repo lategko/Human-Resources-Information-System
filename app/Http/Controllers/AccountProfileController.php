@@ -23,18 +23,28 @@ class AccountProfileController extends Controller
 {
     public function __invoke(Request $request): View
     {
+        $user = $request->user();
+        $emailOtp = app(EmailVerificationOtpService::class);
+
         return view('account.profile', [
-            'user' => $request->user()->load('employee.department', 'employee.position'),
+            'user' => $user->load('employee.department', 'employee.position'),
+            'pendingPasswordEmail' => $emailOtp->pendingEmail($user, 'password-change'),
+            'passwordResendCooldownSeconds' => $emailOtp->resendCooldownSeconds($user, 'password-change'),
         ]);
     }
 
-    public function edit(Request $request, EmailVerificationOtpService $emailOtp): View
+    public function edit(Request $request, EmailVerificationOtpService $emailOtp): View|RedirectResponse
     {
+        $user = $request->user();
+        $pendingEmail = $emailOtp->pendingEmail($user, 'change');
+
+        if ($pendingEmail && ! $request->boolean('changeEmail')) {
+            return redirect()->route('account.profile.email-change.challenge');
+        }
+
         return view('account.profile-edit', [
-            'user' => $request->user()->load('employee.department', 'employee.position'),
-            'pendingEmail' => $request->user()->isAdministrator()
-                ? $emailOtp->pendingEmail($request->user(), 'change')
-                : null,
+            'user' => $user->load('employee.department', 'employee.position'),
+            'pendingEmail' => $pendingEmail,
         ]);
     }
 
@@ -45,14 +55,17 @@ class AccountProfileController extends Controller
     ): RedirectResponse {
         $user = $request->user()->loadMissing('employee');
         $employee = $user->employee;
-        $request->merge([
+        $normalized = [
             'username' => filled($request->input('username'))
                 ? Str::lower(trim((string) $request->input('username')))
                 : null,
-            'email' => filled($request->input('email'))
+        ];
+        if ($request->has('email')) {
+            $normalized['email'] = filled($request->input('email'))
                 ? Str::lower(trim((string) $request->input('email')))
-                : null,
-        ]);
+                : null;
+        }
+        $request->merge($normalized);
         $rules = [
             'username' => [
                 Rule::requiredIf(fn () => $employee || ! filled($request->input('email'))),
@@ -80,28 +93,27 @@ class AccountProfileController extends Controller
                 'profile_address' => ['nullable', 'string', 'max:2000'],
             ];
         }
-        $credentialsChanged = $user->username !== $request->input('username')
-            || $user->email !== $request->input('email');
-        if ($credentialsChanged || $request->filled('new_password')) {
+        $credentialsChanged = $user->username !== $request->input('username', $user->username)
+            || $user->email !== $request->input('email', $user->email);
+        if ($credentialsChanged) {
             $rules['current_password'] = ['required', 'current_password'];
-        }
-        if ($request->filled('new_password')) {
-            $rules += [
-                'new_password' => ['required', 'string', Password::min(12), 'confirmed'],
-            ];
         }
 
         $data = $request->validate($rules);
-        $emailChanged = $user->email !== ($data['email'] ?? null);
-        $pendingAdminEmailChange = $user->isAdministrator() && $emailChanged;
+        $email = $data['email'] ?? $user->email;
+        $emailChanged = $user->email !== $email;
 
-        if ($pendingAdminEmailChange && ! filled($data['email'] ?? null)) {
+        if ($emailChanged && filled($user->email) && ! filled($email)) {
             throw ValidationException::withMessages([
                 'email' => 'Enter a new email address to verify before replacing the registered address.',
             ]);
         }
 
-        DB::transaction(function () use ($data, $emailChanged, $employee, $pendingAdminEmailChange, $user): void {
+        $pendingEmailChange = $emailChanged && filled($email);
+        $sendEmailChangeCode = $pendingEmailChange
+            && $emailOtp->pendingEmail($user, 'change') !== $email;
+
+        DB::transaction(function () use ($data, $employee, $user): void {
             if ($employee) {
                 $employee->update(Arr::only($data, ['contact_number', 'address']));
             } else {
@@ -123,49 +135,32 @@ class AccountProfileController extends Controller
             }
 
             $user->username = $data['username'] ?? null;
-            if ($emailChanged && ! $pendingAdminEmailChange) {
-                $user->email = $data['email'] ?? null;
-                $user->email_verified_at = null;
-            }
-            if (filled($data['new_password'] ?? null)) {
-                $user->password = $data['new_password'];
-            }
             $user->save();
         });
-        if (filled($data['new_password'] ?? null)) {
-            app(SessionSecurityService::class)->invalidateOtherSessions(
-                $user,
-                $request->session()->getId()
-            );
-        }
 
         $changedFields = array_keys($data);
-        if ($pendingAdminEmailChange) {
+        if ($pendingEmailChange) {
             $changedFields = array_values(array_diff($changedFields, ['email']));
         }
         $auditLogger->record('account.profile_updated', $user, ['fields' => $changedFields]);
 
-        if ($pendingAdminEmailChange) {
-            $emailOtp->send($user, (string) $data['email'], 'change', 'email');
-            $request->session()->put('hris.email_change.attempts', 0);
-            $auditLogger->record('account.email_change_requested', $user, ['email_change_pending' => true]);
+        if ($pendingEmailChange) {
+            if ($sendEmailChangeCode) {
+                $emailOtp->send($user, (string) $email, 'change', 'email');
+                $request->session()->put('hris.email_change.attempts', 0);
+                $auditLogger->record('account.email_change_requested', $user, ['email_change_pending' => true]);
+            }
 
-            return redirect()->route('account.profile.edit')->with(
+            return redirect()->route('account.profile.email-change.challenge')->with(
                 'status',
-                'A six-digit verification code was sent to '.$data['email'].'. Your current email remains active until the new address is verified.'
+                ($sendEmailChangeCode
+                    ? 'A six-digit verification code was sent to your new email address. '
+                    : 'A verification code is already active for your new email address. ')
+                    .'Your current email remains active until the new address is verified.'
             );
         }
 
-        if ($emailChanged && filled($user->email)) {
-            $user->sendEmailVerificationNotification();
-        }
-
-        return redirect()->route('account.profile')->with(
-            'success',
-            $emailChanged && filled($user->email)
-                ? 'Your profile has been updated. Check your email to verify the new address.'
-                : 'Your profile information has been updated.'
-        );
+        return redirect()->route('account.profile')->with('success', 'Your profile information has been updated.');
     }
 
     public function updatePhoto(Request $request, AuditLogger $auditLogger): RedirectResponse
@@ -210,23 +205,126 @@ class AccountProfileController extends Controller
         return redirect()->route('account.profile')->with('success', 'Your profile photo has been removed.');
     }
 
-    public function updatePassword(Request $request, AuditLogger $auditLogger): RedirectResponse
+    public function updatePassword(
+        Request $request,
+        EmailVerificationOtpService $emailOtp,
+    ): RedirectResponse
     {
         $data = $request->validate([
             'current_password' => ['required', 'current_password'],
-            'new_password' => ['required', 'string', Password::min(12), 'confirmed'],
+            'new_password' => ['required', 'string', Password::min(12), 'different:current_password', 'confirmed'],
         ]);
 
         $user = $request->user();
-        $user->password = $data['new_password'];
-        $user->save();
-        app(SessionSecurityService::class)->invalidateOtherSessions(
-            $user,
-            $request->session()->getId()
-        );
-        $auditLogger->record('account.password_updated', $user);
+        if (! filled($user->email)) {
+            throw ValidationException::withMessages([
+                'email' => 'Add a registered email address before requesting a password change so a security code can be sent.',
+            ]);
+        }
 
-        return redirect()->route('account.profile')->with('success', 'Your password has been changed.');
+        $emailOtp->send($user, $user->email, 'password-change', 'new_password', [
+            'password_hash' => Hash::make($data['new_password']),
+        ]);
+        $request->session()->put('hris.password_change.attempts', 0);
+
+        return redirect()->route('account.profile')->with(
+            'status',
+            'A password-change security code was sent to your registered email. Your current password remains active until you verify it.'
+        );
+    }
+
+    public function verifyPasswordChange(
+        Request $request,
+        EmailVerificationOtpService $emailOtp,
+        AuditLogger $auditLogger,
+        SessionSecurityService $sessionSecurity,
+    ): RedirectResponse {
+        $data = $request->validate([
+            'code' => ['required', 'string', 'max:6'],
+        ]);
+        $user = $request->user();
+        $pendingEmail = $emailOtp->pendingEmail($user, 'password-change');
+
+        if (! $pendingEmail || $pendingEmail !== $user->email) {
+            $emailOtp->forget($user, 'password-change');
+
+            throw ValidationException::withMessages([
+                'code' => 'There is no active password-change code. Submit your password change again to request one.',
+            ]);
+        }
+
+        $challenge = $emailOtp->consume($user, $pendingEmail, 'password-change', $data['code']);
+        if (! $challenge) {
+            $this->rejectPasswordChangeCode($request, $emailOtp, $user);
+        }
+
+        $passwordHash = $challenge['context']['password_hash'] ?? null;
+        if (! is_string($passwordHash) || $passwordHash === '') {
+            throw ValidationException::withMessages([
+                'code' => 'The password-change request is no longer valid. Submit your password change again.',
+            ]);
+        }
+
+        $completeSetup = ($challenge['context']['complete_account_setup'] ?? false) === true;
+        $usernameChanged = ($challenge['context']['username_changed'] ?? false) === true;
+        DB::transaction(function () use ($user, $pendingEmail, $passwordHash, $completeSetup): void {
+            $lockedUser = $user->newQuery()->lockForUpdate()->findOrFail($user->id);
+            if ($lockedUser->email !== $pendingEmail) {
+                throw ValidationException::withMessages([
+                    'code' => 'The registered email changed. Submit your password change again to request a new code.',
+                ]);
+            }
+
+            $lockedUser->password = $passwordHash;
+            if ($completeSetup) {
+                $lockedUser->must_change_password = false;
+                $lockedUser->account_setup_completed = true;
+            }
+            $lockedUser->saveOrFail();
+        });
+
+        $user->refresh();
+        $sessionSecurity->invalidateOtherSessions($user, $request->session()->getId());
+        $request->session()->forget('hris.password_change.attempts');
+        $auditLogger->record('account.password_updated', $user, [
+            'first_login_setup' => $completeSetup,
+        ]);
+
+        if ($completeSetup) {
+            $auditLogger->record('account.setup_completed', $user, [
+                'password_changed' => true,
+                'username_changed' => $usernameChanged,
+            ]);
+        }
+
+        $redirectRoute = $completeSetup ? 'dashboard' : 'account.profile';
+
+        return redirect()->route($redirectRoute)->with(
+            'success',
+            $completeSetup
+                ? 'Your password has been changed and account setup is complete.'
+                : 'Your password has been changed successfully.'
+        );
+    }
+
+    public function resendPasswordChange(Request $request, EmailVerificationOtpService $emailOtp): RedirectResponse
+    {
+        $user = $request->user();
+        $pendingEmail = $emailOtp->pendingEmail($user, 'password-change');
+        $context = $emailOtp->pendingContext($user, 'password-change');
+
+        if (! $pendingEmail || $pendingEmail !== $user->email || ! is_string($context['password_hash'] ?? null)) {
+            $emailOtp->forget($user, 'password-change');
+
+            throw ValidationException::withMessages([
+                'email' => 'There is no active password-change request. Submit your password change again.',
+            ]);
+        }
+
+        $emailOtp->send($user, $pendingEmail, 'password-change', 'email', $context);
+        $request->session()->put('hris.password_change.attempts', 0);
+
+        return back()->with('status', 'A new password-change security code was sent to your registered email.');
     }
 
     public function generateMfaRecoveryCodes(Request $request, AuditLogger $auditLogger): RedirectResponse
@@ -265,5 +363,23 @@ class AccountProfileController extends Controller
         if ($disk->exists($path) && ! $disk->delete($path)) {
             throw new RuntimeException('The previous profile photo could not be removed.');
         }
+    }
+
+    private function rejectPasswordChangeCode(
+        Request $request,
+        EmailVerificationOtpService $emailOtp,
+        \App\Models\User $user,
+    ): never {
+        if ($emailOtp->recordFailedAttempt($user, 'password-change')) {
+            $request->session()->forget('hris.password_change.attempts');
+
+            throw ValidationException::withMessages([
+                'code' => 'Too many incorrect security codes. Submit your password change again to request a new code.',
+            ]);
+        }
+
+        throw ValidationException::withMessages([
+            'code' => 'The password-change security code is invalid or expired.',
+        ]);
     }
 }
