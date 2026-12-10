@@ -12012,6 +12012,7 @@ html[data-theme="dark"] .swal2-popup .swal2-loader {
 .toggle-input:checked + .toggle-track span {
     transform: translateX(16px);
 }
+
 .leave-policy-toggles {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -13764,5 +13765,144 @@ html[data-theme="dark"] .swal2-popup .swal2-loader {
 
     .login-identity-brand span {
         font-size: 9px;
+    }
+}
+
+@keyframes hris-page-enter {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes hris-dashboard-card-enter {
+    from {
+        opacity: 0;
+        transform: translateY(9px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes hris-dashboard-bar-enter {
+    from {
+        transform: scaleX(0);
+    }
+
+    to {
+        transform: scaleX(1);
+    }
+}
+
+.app-shell .page-content {
+    animation: hris-page-enter 360ms cubic-bezier(0.2, 0.65, 0.3, 1) backwards;
+}
+
+.app-shell .role-dashboard > .welcome-strip,
+.app-shell .role-dashboard > .quick-links,
+.app-shell .role-dashboard > .stats-grid > .stat-card,
+.app-shell .role-dashboard > .content-grid > .panel,
+.app-shell .role-dashboard > .dashboard-filters,
+.app-shell .role-dashboard > .role-intro {
+    animation: hris-dashboard-card-enter 420ms cubic-bezier(0.2, 0.65, 0.3, 1) backwards;
+}
+
+.app-shell .role-dashboard > .stats-grid > .stat-card:nth-child(2),
+.app-shell .role-dashboard > .content-grid > .panel:nth-child(2) {
+    animation-delay: 45ms;
+}
+
+.app-shell .role-dashboard > .stats-grid > .stat-card:nth-child(3),
+.app-shell .role-dashboard > .content-grid > .panel:nth-child(3) {
+    animation-delay: 90ms;
+}
+
+.app-shell .role-dashboard > .stats-grid > .stat-card:nth-child(4),
+.app-shell .role-dashboard > .content-grid > .panel:nth-child(4) {
+    animation-delay: 135ms;
+}
+
+.app-shell .role-dashboard > .stats-grid > .stat-card:nth-child(5),
+.app-shell .role-dashboard > .content-grid > .panel:nth-child(5) {
+    animation-delay: 180ms;
+}
+
+.app-shell .role-dashboard > .stats-grid > .stat-card:nth-child(6),
+.app-shell .role-dashboard > .content-grid > .panel:nth-child(6) {
+    animation-delay: 225ms;
+}
+
+.app-shell .role-dashboard > .stats-grid > .stat-card:nth-child(7),
+.app-shell .role-dashboard > .content-grid > .panel:nth-child(7) {
+    animation-delay: 270ms;
+}
+
+.app-shell .role-dashboard > .stats-grid > .stat-card:nth-child(8),
+.app-shell .role-dashboard > .content-grid > .panel:nth-child(8) {
+    animation-delay: 315ms;
+}
+
+.app-shell .role-dashboard > .stats-grid > .stat-card:nth-child(9),
+.app-shell .role-dashboard > .content-grid > .panel:nth-child(9) {
+    animation-delay: 360ms;
+}
+
+.app-shell .role-dashboard > .content-grid > .panel:nth-child(10) {
+    animation-delay: 405ms;
+}
+
+.app-shell .role-dashboard > .content-grid > .panel:nth-child(11) {
+    animation-delay: 450ms;
+}
+
+.app-shell .role-dashboard > .content-grid > .panel:nth-child(12) {
+    animation-delay: 495ms;
+}
+
+.app-shell .role-dashboard .distribution-bar i {
+    transform-origin: left center;
+    animation: hris-dashboard-bar-enter 700ms cubic-bezier(0.2, 0.65, 0.3, 1) both;
+}
+
+.app-shell .button,
+.app-shell button,
+.app-shell .text-link,
+.app-shell .application-row,
+.app-shell .side-nav a {
+    transition-timing-function: ease;
+}
+
+.app-shell button:active,
+.app-shell .button:active {
+    transform: translateY(1px);
+}
+
+.app-shell .side-nav a::before {
+    transition: left 170ms ease, width 170ms ease, height 170ms ease, background-color 170ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .app-shell .page-content,
+    .app-shell .role-dashboard > .welcome-strip,
+    .app-shell .role-dashboard > .quick-links,
+    .app-shell .role-dashboard > .stats-grid > .stat-card,
+    .app-shell .role-dashboard > .content-grid > .panel,
+    .app-shell .role-dashboard > .dashboard-filters,
+    .app-shell .role-dashboard > .role-intro,
+    .app-shell .role-dashboard .distribution-bar i {
+        animation: none;
+    }
+
+    .app-shell button:active,
+    .app-shell .button:active {
+        transform: none;
     }
 }

@@ -138,7 +138,7 @@
                 <form method="POST" action="{{ route('logout') }}">@csrf<button class="logout-button" type="submit"><i data-lucide="log-out" aria-hidden="true"></i>Sign out</button></form>
             </div>
         </aside>
-        <button class="sidebar-scrim" type="button" x-show="sidebarOpen" @click="sidebarOpen=false" aria-label="Close navigation" x-cloak></button>
+        <button class="sidebar-scrim" type="button" x-show="sidebarOpen" x-transition.opacity @click="sidebarOpen=false" aria-label="Close navigation" x-cloak></button>
         <main class="main-area">
             <div class="role-theme-band" aria-hidden="true"></div>
             <header class="topbar">
@@ -161,7 +161,7 @@
                             <i data-lucide="bell" aria-hidden="true"></i>
                             <span class="notification-count" x-show="notificationUnreadCount > 0" x-text="notificationUnreadCount > 99 ? '99+' : notificationUnreadCount" x-cloak></span>
                         </button>
-                        <div id="notification-panel" class="notification-dropdown" x-show="notificationOpen" x-cloak role="dialog" aria-label="Notifications">
+                        <div id="notification-panel" class="notification-dropdown" x-show="notificationOpen" x-transition x-cloak role="dialog" aria-label="Notifications">
                             <div class="notification-dropdown-header">
                                 <div>
                                     <strong>Notifications</strong>
@@ -219,7 +219,7 @@
                             <span class="topbar-user-info"><b>{{ $currentUser->name }}</b><small>{{ $roleLabel }}</small></span>
                             <i data-lucide="chevron-down" aria-hidden="true"></i>
                         </button>
-                        <div class="profile-dropdown" x-show="profileOpen" x-cloak>
+                        <div class="profile-dropdown" x-show="profileOpen" x-transition x-cloak>
                             <a class="profile-dropdown-identity" href="{{ route('account.profile') }}">
                                 @include('shared.avatar', ['user' => $currentUser])
                                 <span><strong>{{ $currentUser->name }}</strong><small>{{ $roleLabel }}</small></span>

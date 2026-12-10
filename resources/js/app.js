@@ -13,9 +13,12 @@ import Chart from 'chart.js/auto';
 import Swal from 'sweetalert2';
 
 window.Alpine = Alpine;
+const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 Chart.defaults.font.family = '"Inter Variable", Inter, "Segoe UI", Arial, sans-serif';
 Chart.defaults.font.size = 12;
 Chart.defaults.font.weight = 400;
+Chart.defaults.animation.duration = prefersReducedMotion ? 0 : 850;
+Chart.defaults.animation.easing = 'easeOutQuart';
 
 window.applyHrisChartTheme = () => {
     const isDark = document.documentElement.dataset.theme === 'dark';
@@ -1182,9 +1185,47 @@ document.addEventListener('alpine:init', () => {
     document.querySelectorAll('[data-lucide]').forEach((icon) => icon.setAttribute('aria-hidden', 'true'));
 });
 
+const animateDashboardStats = () => {
+    if (prefersReducedMotion) return;
+
+    document.querySelectorAll('.role-dashboard .stat-card > strong').forEach((element) => {
+        const original = element.textContent?.trim() ?? '';
+        const digits = original.replaceAll(',', '');
+        const value = Number(digits);
+
+        if (!/^\d+$/.test(digits) || !Number.isSafeInteger(value) || value === 0) return;
+
+        const formatter = new Intl.NumberFormat('en-US');
+        const duration = 700;
+        let startTime;
+
+        const update = (timestamp) => {
+            startTime ??= timestamp;
+            const progress = Math.min((timestamp - startTime) / duration, 1);
+            const easedProgress = 1 - (1 - progress) ** 3;
+
+            element.textContent = progress === 1
+                ? original
+                : formatter.format(Math.round(value * easedProgress));
+
+            if (progress < 1) window.requestAnimationFrame(update);
+        };
+
+        window.requestAnimationFrame(update);
+    });
+};
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', animateDashboardStats, { once: true });
+} else {
+    animateDashboardStats();
+}
+
 window.drawAttendanceChart = (data) => {
     const canvas = document.getElementById('attendanceTrend');
     if (!canvas) return;
+    const gridColor = document.documentElement.dataset.theme === 'dark' ? '#334155' : '#edf1f4';
+
     new Chart(canvas, {
         type: 'line',
         data: {
@@ -1199,15 +1240,16 @@ window.drawAttendanceChart = (data) => {
             responsive: true,
             maintainAspectRatio: false,
             plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 7, font: { size: 10 } } } },
-            scales: { y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#edf1f4' } }, x: { grid: { display: false } } },
+            scales: { y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: gridColor } }, x: { grid: { display: false } } },
         },
     });
-    window.applyHrisChartTheme();
 };
 
 window.drawLeaveChart = (data) => {
     const canvas = document.getElementById('leaveApplicationsTrend');
     if (!canvas) return;
+    const gridColor = document.documentElement.dataset.theme === 'dark' ? '#334155' : '#edf1f4';
+
     new Chart(canvas, {
         type: 'bar',
         data: {
@@ -1225,12 +1267,11 @@ window.drawLeaveChart = (data) => {
             maintainAspectRatio: false,
             plugins: { legend: { display: false } },
             scales: {
-                y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#edf1f4' } },
+                y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: gridColor } },
                 x: { grid: { display: false } },
             },
         },
     });
-    window.applyHrisChartTheme();
 };
 
 Alpine.start();
