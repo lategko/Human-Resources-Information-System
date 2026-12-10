@@ -10,6 +10,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use RuntimeException;
+use Symfony\Component\Process\Exception\ProcessStartFailedException;
+use Symfony\Component\Process\Exception\ProcessTimedOutException;
+use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
 use Throwable;
 
@@ -39,6 +42,9 @@ class DatabaseBackupService
                 if (! is_file($backupPath) || filesize($backupPath) !== (int) $manifest['size_bytes']) {
                     $manifest['error'] = 'Encrypted backup file is missing or has an invalid size.';
                 }
+                $manifest['verification_current'] = ! isset($manifest['error'])
+                    && ! empty($manifest['verified_at'])
+                    && Carbon::parse($manifest['verified_at'])->greaterThan(now('Asia/Manila')->subMinutes(15));
                 $entries[] = $manifest;
             } catch (DecryptException|RuntimeException|\JsonException $exception) {
                 Log::warning('A database backup manifest could not be authenticated.', [
@@ -58,6 +64,31 @@ class DatabaseBackupService
             (string) ($left['created_at'] ?? '')
         ));
 
+        $latestVerifiedId = null;
+        foreach ($entries as $entry) {
+            if (! isset($entry['error']) && ! empty($entry['verified_at'])) {
+                $latestVerifiedId = $entry['id'];
+                break;
+            }
+        }
+
+        foreach ($entries as &$entry) {
+            $id = $entry['id'] ?? null;
+            $source = $entry['source'] ?? null;
+            $entry['deletion_protection'] = match (true) {
+                $source === 'pre_restore' => 'Safety backup protected',
+                is_string($id) && $id === $latestVerifiedId => 'Newest verified backup protected',
+                ! in_array($source, ['manual', 'scheduled'], true) => null,
+                default => null,
+            };
+            $entry['deletable'] = is_string($id)
+                && in_array($source, ['manual', 'scheduled'], true)
+                && $id !== $latestVerifiedId
+                && ! is_link($this->backupPath($id))
+                && ! is_link($this->manifestPath($id));
+        }
+        unset($entry);
+
         return $entries;
     }
 
@@ -74,8 +105,12 @@ class DatabaseBackupService
     {
         $manifest = $this->readManifest($id);
         $path = $this->backupPath($id);
-        if (! is_file($path)) {
-            throw new RuntimeException('The requested backup file is unavailable.');
+        $ciphertextHash = is_file($path) ? hash_file('sha256', $path) : false;
+        if (! is_file($path)
+            || filesize($path) !== (int) $manifest['size_bytes']
+            || ! is_string($ciphertextHash)
+            || ! hash_equals((string) $manifest['ciphertext_sha256'], $ciphertextHash)) {
+            throw new RuntimeException('The encrypted backup is unavailable or failed its integrity check.');
         }
 
         return [
@@ -84,9 +119,215 @@ class DatabaseBackupService
         ];
     }
 
+    public function delete(string $id, User $actor): void
+    {
+        if (! $actor->isAdministrator()) {
+            throw new RuntimeException('Only an administrator can delete a database backup.');
+        }
+
+        $this->withLock(function () use ($id, $actor): void {
+            if (! Str::isUuid($id)) {
+                throw new RuntimeException('The backup identifier is invalid.');
+            }
+            if (is_link($this->manifestPath($id))) {
+                throw new RuntimeException('A symbolic link cannot be deleted as backup metadata.');
+            }
+
+            $manifest = $this->readManifest($id);
+            if (! in_array($manifest['source'] ?? null, ['manual', 'scheduled'], true)) {
+                throw new RuntimeException('Pre-restore safety backups are protected and cannot be deleted here.');
+            }
+
+            $latestVerified = collect($this->history())->first(
+                fn (array $entry) => ! isset($entry['error']) && ! empty($entry['verified_at'])
+            );
+            if (($latestVerified['id'] ?? null) === $id) {
+                throw new RuntimeException('The newest verified backup is protected from deletion.');
+            }
+
+            $backupPath = $this->backupPath($id);
+            $manifestPath = $this->manifestPath($id);
+            $this->assertManagedBackupFile($manifestPath);
+
+            if (is_link($backupPath)) {
+                throw new RuntimeException('A symbolic link cannot be deleted as a database backup.');
+            }
+            if (file_exists($backupPath)) {
+                $this->assertManagedBackupFile($backupPath);
+            }
+
+            $this->auditLogger->record('database_backup.deleted', null, [
+                'backup_id' => $id,
+                'source' => $manifest['source'],
+                'size_bytes' => $manifest['size_bytes'],
+                'deleted_by' => $actor->id,
+                'deletion_type' => 'individual',
+            ]);
+
+            if (file_exists($backupPath) && ! unlink($backupPath)) {
+                throw new RuntimeException('The selected encrypted backup could not be removed.');
+            }
+            if (! unlink($manifestPath)) {
+                throw new RuntimeException('The backup file was removed, but its metadata could not be removed. Retry deletion to clean up the remaining entry.');
+            }
+        });
+    }
+
     public function restore(string $id, User $actor): array
     {
-        return $this->withLock(fn () => $this->restoreUnlocked($id, $actor));
+        return $this->withLock(function () use ($id, $actor): array {
+            $manifest = $this->readManifest($id);
+            if (empty($manifest['verified_at'])
+                || Carbon::parse($manifest['verified_at'])->lessThan(now('Asia/Manila')->subMinutes(15))) {
+                throw new RuntimeException('Verify the backup again before restoring it. Verification is valid for 15 minutes.');
+            }
+
+            return $this->restoreUnlocked($id, $actor);
+        });
+    }
+
+    public function verify(string $id, ?User $actor = null): array
+    {
+        return $this->withLock(function () use ($id): array {
+            $sqlPath = $this->temporaryPath('verify-');
+
+            try {
+                $manifest = $this->decryptToSql($id, $sqlPath);
+                $manifest['verified_at'] = now('Asia/Manila')->toIso8601String();
+                $this->writeEncryptedManifest($manifest, $this->manifestPath($id));
+                $this->auditLogger->record('database_backup.verified', null, [
+                    'backup_id' => $id,
+                    'sha256' => $manifest['plaintext_sha256'],
+                ]);
+
+                return $manifest;
+            } finally {
+                $this->removeTemporaryFile($sqlPath);
+            }
+        });
+    }
+
+    public function schedulerState(): array
+    {
+        $path = $this->directory().DIRECTORY_SEPARATOR.'.scheduler-state';
+        if (! is_file($path)) {
+            return [];
+        }
+        if (is_link($path)) {
+            throw new RuntimeException('The scheduler status file cannot be a symbolic link.');
+        }
+
+        $handle = fopen($path, 'rb');
+        if ($handle === false) {
+            throw new RuntimeException('The scheduler status could not be opened.');
+        }
+
+        try {
+            if (! flock($handle, LOCK_SH)) {
+                throw new RuntimeException('The scheduler status could not be locked for reading.');
+            }
+            $encrypted = stream_get_contents($handle);
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
+
+        if (! is_string($encrypted) || $encrypted === '') {
+            return [];
+        }
+
+        try {
+            $state = json_decode(Crypt::decryptString($encrypted), true, flags: JSON_THROW_ON_ERROR);
+        } catch (DecryptException|\JsonException $exception) {
+            Log::warning('The private database backup scheduler status could not be authenticated.', [
+                'exception' => $exception->getMessage(),
+            ]);
+
+            return ['monitoring_error' => 'Scheduler status could not be authenticated.'];
+        }
+
+        return is_array($state) ? $state : ['monitoring_error' => 'Scheduler status is malformed.'];
+    }
+
+    public function recordSchedulerHeartbeat(): void
+    {
+        $this->updateSchedulerState([
+            'heartbeat_at' => now('Asia/Manila')->toIso8601String(),
+        ]);
+    }
+
+    public function recordScheduledExecutionStart(): void
+    {
+        $this->updateSchedulerState([
+            'last_execution_at' => now('Asia/Manila')->toIso8601String(),
+            'last_result' => 'running',
+            'last_failure_reason' => null,
+        ]);
+    }
+
+    public function recordScheduledExecutionSuccess(array $manifest): void
+    {
+        $completedAt = now('Asia/Manila')->toIso8601String();
+        $this->updateSchedulerState([
+            'last_execution_at' => $completedAt,
+            'last_success_at' => $completedAt,
+            'last_result' => 'succeeded',
+            'last_backup_id' => $manifest['id'],
+            'last_failure_reason' => null,
+        ]);
+    }
+
+    public function recordScheduledExecutionFailure(Throwable $exception): void
+    {
+        $failedAt = now('Asia/Manila')->toIso8601String();
+        $reason = mb_substr(trim($exception->getMessage()) ?: 'The scheduled backup failed.', 0, 1000);
+        $this->updateSchedulerState([
+            'last_execution_at' => $failedAt,
+            'last_failure_at' => $failedAt,
+            'last_result' => 'failed',
+            'last_failure_reason' => $reason,
+        ]);
+    }
+
+    public function retentionPreview(int $retentionDays): array
+    {
+        if ($retentionDays < 1) {
+            return [];
+        }
+
+        return $this->retentionCandidates($retentionDays);
+    }
+
+    public function pruneExpired(int $retentionDays, User $actor): array
+    {
+        if ($retentionDays < 1) {
+            throw new RuntimeException('Backup retention is disabled. Save a retention period before deleting backups.');
+        }
+
+        return $this->withLock(function () use ($retentionDays, $actor): array {
+            $deleted = [];
+            foreach ($this->retentionCandidates($retentionDays) as $manifest) {
+                $backupPath = $this->backupPath($manifest['id']);
+                $manifestPath = $this->manifestPath($manifest['id']);
+                $this->assertManagedBackupFile($backupPath);
+                $this->assertManagedBackupFile($manifestPath);
+
+                $this->auditLogger->record('database_backup.deleted', null, [
+                    'backup_id' => $manifest['id'],
+                    'source' => $manifest['source'],
+                    'retention_days' => $retentionDays,
+                    'deleted_by' => $actor->id,
+                ]);
+
+                if (! unlink($backupPath) || ! unlink($manifestPath)) {
+                    throw new RuntimeException('An expired backup could not be completely removed. Review the backup directory before retrying.');
+                }
+
+                $deleted[] = $manifest['id'];
+            }
+
+            return $deleted;
+        });
     }
 
     private function restoreUnlocked(string $id, User $actor): array
@@ -165,16 +406,19 @@ class DatabaseBackupService
 
         try {
             [$connection, $database] = $this->mysqlConnection();
+            $this->assertDatabaseConnection($connection);
             $optionPath = $this->createClientOptionsFile($connection);
             $this->dumpDatabase($connection, $database, $optionPath, $sqlPath);
             $plaintextHash = $this->compressSql($sqlPath, $gzipPath);
             $this->encryptCompressedFile($gzipPath, $encryptedPath);
+            $this->verifyEncryptedBackupFile($encryptedPath, $gzipPath);
 
             $manifest = [
                 'id' => $id,
                 'version' => self::FORMAT_VERSION,
                 'source' => $source,
                 'created_at' => now()->toIso8601String(),
+                'verified_at' => now('Asia/Manila')->toIso8601String(),
                 'created_by' => $actor?->id,
                 'database' => $database,
                 'filename' => $id.'.hrisbak',
@@ -249,17 +493,40 @@ class DatabaseBackupService
 
     private function mysqlConnection(): array
     {
-        $connectionName = (string) config('database.default');
-        $connection = config('database.connections.'.$connectionName);
-        if (! is_array($connection) || ($connection['driver'] ?? null) !== 'mysql') {
+        $connection = DB::connection();
+        $configuration = $connection->getConfig();
+        if (! is_array($configuration)
+            || ! in_array($configuration['driver'] ?? null, ['mysql', 'mariadb'], true)) {
             throw new RuntimeException('Database backup and restore require an active MySQL connection.');
         }
-        $database = $connection['database'] ?? null;
+        $database = $configuration['database'] ?? null;
         if (! is_string($database) || $database === '') {
             throw new RuntimeException('The active MySQL database name is not configured.');
         }
 
-        return [$connection, $database];
+        return [$configuration, $database];
+    }
+
+    private function assertDatabaseConnection(array $connection): void
+    {
+        try {
+            DB::connection()->getPdo();
+        } catch (\PDOException $exception) {
+            $host = (string) ($connection['host'] ?? '127.0.0.1');
+            $port = (string) ($connection['port'] ?? 3306);
+            Log::error('Laravel could not connect to the configured MySQL server for backup.', [
+                'host' => $host,
+                'port' => $port,
+                'exception_class' => $exception::class,
+                'error_code' => $exception->getCode(),
+            ]);
+
+            throw new RuntimeException(
+                "Laravel could not connect to the configured MySQL server at {$host}:{$port}. Confirm MariaDB is running and the active database settings are correct.",
+                0,
+                $exception
+            );
+        }
     }
 
     private function createClientOptionsFile(array $connection): string
@@ -292,14 +559,14 @@ class DatabaseBackupService
 
     private function dumpDatabase(array $connection, string $database, string $optionPath, string $sqlPath): void
     {
-        $host = (string) ($connection['host'] ?? '127.0.0.1');
-        $port = (string) ($connection['port'] ?? 3306);
-        $process = new Process([
+        $client = $this->resolveClientBinary(
             (string) config('hris_backup.mysqldump_binary', 'mysqldump'),
+            'mysqldump_binary'
+        );
+        $process = new Process([
+            $client,
             '--defaults-extra-file='.$optionPath,
-            '--host='.$host,
-            '--port='.$port,
-            '--protocol=tcp',
+            ...$this->clientConnectionArguments($connection),
             '--single-transaction',
             '--routines',
             '--triggers',
@@ -309,15 +576,11 @@ class DatabaseBackupService
             '--default-character-set=utf8mb4',
             '--result-file='.$sqlPath,
             $database,
-        ]);
+        ], null, $this->clientProcessEnvironment());
         $process->setTimeout((int) config('hris_backup.process_timeout', 3600));
-        $process->run();
+        $this->runClientProcess($process, 'dump', $connection, $client);
         if (! $process->isSuccessful() || ! is_file($sqlPath) || filesize($sqlPath) === 0) {
-            Log::error('MySQL database dump failed.', [
-                'exit_code' => $process->getExitCode(),
-                'stderr' => mb_substr($process->getErrorOutput(), 0, 2000),
-            ]);
-            throw new RuntimeException('Database backup failed. Verify the MySQL client configuration and server logs.');
+            throw new RuntimeException('The MySQL dump client completed without producing a usable SQL backup.');
         }
     }
 
@@ -332,29 +595,204 @@ class DatabaseBackupService
         }
 
         try {
-            $process = new Process([
+            $this->assertDatabaseConnection($connection);
+            $client = $this->resolveClientBinary(
                 (string) config('hris_backup.mysql_binary', 'mysql'),
+                'mysql_binary'
+            );
+            $process = new Process([
+                $client,
                 '--defaults-extra-file='.$optionPath,
-                '--host='.(string) ($connection['host'] ?? '127.0.0.1'),
-                '--port='.(string) ($connection['port'] ?? 3306),
-                '--protocol=tcp',
+                ...$this->clientConnectionArguments($connection),
                 '--default-character-set=utf8mb4',
                 '--database='.$database,
-            ]);
+            ], null, $this->clientProcessEnvironment());
             $process->setInput($input);
             $process->setTimeout((int) config('hris_backup.process_timeout', 3600));
-            $process->run();
-            if (! $process->isSuccessful()) {
-                Log::error('MySQL database restore import failed.', [
-                    'exit_code' => $process->getExitCode(),
-                    'stderr' => mb_substr($process->getErrorOutput(), 0, 2000),
-                ]);
-                throw new RuntimeException('Database restore failed. Automatic recovery will be attempted.');
-            }
+            $this->runClientProcess($process, 'restore import', $connection, $client);
         } finally {
             fclose($input);
             $this->removeTemporaryFile($optionPath);
         }
+    }
+
+    private function clientConnectionArguments(array $connection): array
+    {
+        $socket = trim((string) ($connection['unix_socket'] ?? ''));
+        if ($socket !== '') {
+            return ['--socket='.$socket];
+        }
+
+        return [
+            '--host='.(string) ($connection['host'] ?? '127.0.0.1'),
+            '--port='.(string) ($connection['port'] ?? 3306),
+            '--protocol=tcp',
+        ];
+    }
+
+    private function clientProcessEnvironment(): ?array
+    {
+        if (DIRECTORY_SEPARATOR !== '\\') {
+            return null;
+        }
+
+        $serverEnvironment = array_change_key_case($_SERVER, CASE_UPPER);
+        $environment = [];
+        foreach (['SYSTEMROOT', 'WINDIR', 'PATH', 'TEMP', 'TMP'] as $name) {
+            $value = getenv($name);
+            if ((! is_string($value) || $value === '') && isset($serverEnvironment[$name])) {
+                $value = $serverEnvironment[$name];
+            }
+            if (is_string($value) && $value !== '') {
+                $environment[$name === 'SYSTEMROOT' ? 'SystemRoot' : $name] = $value;
+            }
+        }
+
+        if (! isset($environment['SystemRoot']) && isset($environment['WINDIR'])) {
+            $environment['SystemRoot'] = $environment['WINDIR'];
+        }
+        if (! isset($environment['SystemRoot'])) {
+            throw new RuntimeException('The Windows SYSTEMROOT environment variable is unavailable to the database client.');
+        }
+
+        return $environment;
+    }
+
+    private function resolveClientBinary(string $configuredBinary, string $configKey): string
+    {
+        $configuredBinary = trim($configuredBinary);
+        if ($configuredBinary === '') {
+            throw new RuntimeException("The database client setting [hris_backup.{$configKey}] is empty.");
+        }
+
+        if (str_contains($configuredBinary, '\\') || str_contains($configuredBinary, '/')) {
+            $path = preg_match('~\A(?:[A-Za-z]:[\\\\/]|\\\\\\\\|/)~', $configuredBinary) === 1
+                ? $configuredBinary
+                : base_path($configuredBinary);
+            if (is_file($path)) {
+                return realpath($path) ?: $path;
+            }
+
+            throw new RuntimeException("The configured database client for [hris_backup.{$configKey}] does not exist.");
+        }
+
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $xamppRoots = array_unique([
+                defined('PHP_BINDIR') ? dirname(PHP_BINDIR) : '',
+                dirname(base_path(), 2),
+            ]);
+            $clientName = pathinfo($configuredBinary, PATHINFO_EXTENSION) === ''
+                ? $configuredBinary.'.exe'
+                : $configuredBinary;
+
+            foreach ($xamppRoots as $root) {
+                if ($root === '') {
+                    continue;
+                }
+
+                $candidate = $root.DIRECTORY_SEPARATOR.'mysql'.DIRECTORY_SEPARATOR.'bin'
+                    .DIRECTORY_SEPARATOR.$clientName;
+                if (is_file($candidate)) {
+                    return realpath($candidate) ?: $candidate;
+                }
+            }
+        }
+
+        $resolved = (new ExecutableFinder)->find($configuredBinary);
+        if (is_string($resolved) && is_file($resolved)) {
+            return realpath($resolved) ?: $resolved;
+        }
+
+        throw new RuntimeException(
+            "The database client [{$configuredBinary}] for [hris_backup.{$configKey}] could not be found. Configure its executable path or add it to PATH."
+        );
+    }
+
+    private function runClientProcess(
+        Process $process,
+        string $operation,
+        array $connection,
+        string $client
+    ): void {
+        $host = (string) ($connection['host'] ?? '127.0.0.1');
+        $port = (string) ($connection['port'] ?? 3306);
+
+        try {
+            $process->run();
+        } catch (ProcessStartFailedException|ProcessTimedOutException $exception) {
+            Log::error("MySQL database {$operation} client could not complete.", [
+                'client' => $client,
+                'host' => $host,
+                'port' => $port,
+                'exception_class' => $exception::class,
+                'exception' => $exception->getMessage(),
+                'stdout' => $this->sanitizeClientError($process->getOutput()),
+                'stderr' => $this->sanitizeClientError($process->getErrorOutput()),
+            ]);
+
+            throw new RuntimeException(
+                "The MySQL {$operation} client could not complete at {$host}:{$port}. Check the XAMPP client executable, MariaDB availability, and configured process timeout.",
+                0,
+                $exception
+            );
+        }
+
+        if ($process->isSuccessful()) {
+            return;
+        }
+
+        $stderr = $this->sanitizeClientError($process->getErrorOutput());
+        $stdout = $this->sanitizeClientError($process->getOutput());
+        $exitCode = $process->getExitCode();
+        Log::error("MySQL database {$operation} client failed.", [
+            'client' => $client,
+            'host' => $host,
+            'port' => $port,
+            'exit_code' => $exitCode,
+            'stdout' => $stdout,
+            'stderr' => $stderr,
+        ]);
+
+        if (preg_match('/\b(?:2004|10060|10106)\b/', $stderr) === 1) {
+            throw new RuntimeException(
+                "The MySQL {$operation} client could not open a TCP/IP connection to {$host}:{$port}. Confirm MariaDB is listening on the same host and port used by Laravel. Client detail: {$stderr}"
+            );
+        }
+
+        $diagnostic = $stderr !== '' ? $stderr : $stdout;
+        $detail = $diagnostic !== '' ? ': '.$diagnostic : '.';
+        throw new RuntimeException(
+            "The MySQL {$operation} client failed with exit code ".($exitCode ?? 'unknown').$detail
+        );
+    }
+
+    private function verifyEncryptedBackupFile(string $encryptedPath, string $originalCompressedPath): void
+    {
+        $verifiedCompressedPath = $this->temporaryPath('cipher-check-');
+
+        try {
+            $this->decryptFileToCompressed($encryptedPath, $verifiedCompressedPath);
+            $originalHash = hash_file('sha256', $originalCompressedPath);
+            $verifiedHash = hash_file('sha256', $verifiedCompressedPath);
+            if (! is_string($originalHash)
+                || ! is_string($verifiedHash)
+                || ! hash_equals($originalHash, $verifiedHash)) {
+                throw new RuntimeException('The encrypted backup failed its immediate integrity verification.');
+            }
+        } finally {
+            $this->removeTemporaryFile($verifiedCompressedPath);
+        }
+    }
+
+    private function sanitizeClientError(string $error): string
+    {
+        $sanitized = preg_replace(
+            '/(?i)(password|passwd|pwd)\s*[=:]\s*(?:"[^"]*"|\S+)/',
+            '$1=[redacted]',
+            trim($error)
+        );
+
+        return mb_substr(is_string($sanitized) ? $sanitized : '', 0, 2000);
     }
 
     private function compressSql(string $sqlPath, string $gzipPath): string
@@ -612,6 +1050,103 @@ class DatabaseBackupService
             }
 
             return $callback();
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
+    }
+
+    private function retentionCandidates(int $retentionDays): array
+    {
+        $entries = $this->history();
+        $latestVerifiedId = null;
+        foreach ($entries as $entry) {
+            if (! isset($entry['error']) && ! empty($entry['verified_at'])) {
+                $latestVerifiedId = $entry['id'];
+                break;
+            }
+        }
+
+        $cutoff = now('Asia/Manila')->subDays($retentionDays);
+        $candidates = [];
+        foreach ($entries as $entry) {
+            if (isset($entry['error'])
+                || ! in_array($entry['source'] ?? null, ['manual', 'scheduled'], true)
+                || empty($entry['verified_at'])
+                || ($entry['id'] ?? null) === $latestVerifiedId
+                || empty($entry['created_at'])
+                || Carbon::parse($entry['created_at'])->greaterThan($cutoff)) {
+                continue;
+            }
+
+            $candidates[] = $entry;
+        }
+
+        return $candidates;
+    }
+
+    private function assertManagedBackupFile(string $path): void
+    {
+        if (is_link($path)) {
+            throw new RuntimeException('Backup retention will not remove a symbolic link.');
+        }
+
+        $directory = $this->directory();
+        $resolvedPath = realpath($path);
+        if (! is_file($path)
+            || $resolvedPath === false
+            || ! str_starts_with(
+                strtolower($resolvedPath),
+                strtolower($directory.DIRECTORY_SEPARATOR)
+            )) {
+            throw new RuntimeException('A backup file is outside the protected backup directory or is unavailable.');
+        }
+    }
+
+    private function updateSchedulerState(array $changes): void
+    {
+        $path = $this->directory().DIRECTORY_SEPARATOR.'.scheduler-state';
+        if (is_link($path)) {
+            throw new RuntimeException('The scheduler status file cannot be a symbolic link.');
+        }
+
+        $handle = fopen($path, 'c+b');
+        if ($handle === false) {
+            throw new RuntimeException('The scheduler status file could not be opened.');
+        }
+
+        try {
+            if (! flock($handle, LOCK_EX)) {
+                throw new RuntimeException('The scheduler status file could not be locked for updating.');
+            }
+
+            rewind($handle);
+            $encrypted = stream_get_contents($handle);
+            $state = [];
+            if (is_string($encrypted) && $encrypted !== '') {
+                try {
+                    $decoded = json_decode(Crypt::decryptString($encrypted), true, flags: JSON_THROW_ON_ERROR);
+                } catch (DecryptException|\JsonException $exception) {
+                    throw new RuntimeException('The private scheduler status could not be authenticated.', 0, $exception);
+                }
+                if (! is_array($decoded)) {
+                    throw new RuntimeException('The private scheduler status is malformed.');
+                }
+                $state = $decoded;
+            }
+
+            $encoded = Crypt::encryptString(json_encode(array_merge($state, $changes), JSON_THROW_ON_ERROR));
+            rewind($handle);
+            if (! ftruncate($handle, 0)) {
+                throw new RuntimeException('The scheduler status file could not be prepared for updating.');
+            }
+            $this->writeAll($handle, $encoded);
+            if (! fflush($handle)) {
+                throw new RuntimeException('The scheduler status could not be flushed to private storage.');
+            }
+            if (DIRECTORY_SEPARATOR !== '\\' && ! chmod($path, 0600)) {
+                throw new RuntimeException('The scheduler status file permissions could not be restricted.');
+            }
         } finally {
             flock($handle, LOCK_UN);
             fclose($handle);

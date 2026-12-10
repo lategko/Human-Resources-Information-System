@@ -352,6 +352,57 @@ document.addEventListener('submit', (event) => {
     });
 });
 
+const backupScheduleForm = document.querySelector('[data-backup-schedule-form]');
+if (backupScheduleForm) {
+    const frequencySelect = backupScheduleForm.querySelector('[data-backup-frequency]');
+    const frequencyControls = [...backupScheduleForm.querySelectorAll('[data-backup-frequency-control]')];
+
+    const updateFrequencyControls = () => {
+        frequencyControls.forEach((control) => {
+            control.hidden = control.dataset.backupFrequencyControl !== frequencySelect?.value;
+        });
+    };
+
+    frequencySelect?.addEventListener('change', updateFrequencyControls);
+    updateFrequencyControls();
+}
+
+const backupRestoreDialog = document.querySelector('[data-backup-restore-dialog]');
+if (backupRestoreDialog instanceof HTMLDialogElement) {
+    const restoreForm = backupRestoreDialog.querySelector('[data-backup-restore-form]');
+
+    document.addEventListener('click', (event) => {
+        if (!(event.target instanceof Element)) return;
+
+        const restoreButton = event.target.closest('[data-backup-restore]');
+        if (restoreButton instanceof HTMLButtonElement && restoreForm instanceof HTMLFormElement) {
+            restoreForm.action = restoreButton.dataset.restoreUrl ?? '';
+            ['date', 'type', 'size', 'verified'].forEach((detail) => {
+                const element = backupRestoreDialog.querySelector(`[data-backup-detail="${detail}"]`);
+                if (element) element.textContent = restoreButton.dataset[`backup${detail[0].toUpperCase()}${detail.slice(1)}`] ?? '';
+            });
+            backupRestoreDialog.showModal();
+            restoreForm.querySelector('[name="password"]')?.focus();
+            return;
+        }
+
+        if (event.target.closest('[data-backup-restore-close]')) {
+            backupRestoreDialog.close();
+        }
+    });
+
+    backupRestoreDialog.addEventListener('click', (event) => {
+        if (event.target === backupRestoreDialog) backupRestoreDialog.close();
+    });
+
+    backupRestoreDialog.addEventListener('close', () => {
+        if (restoreForm instanceof HTMLFormElement) {
+            restoreForm.reset();
+            restoreForm.removeAttribute('action');
+        }
+    });
+}
+
 const otpVerificationForms = document.querySelectorAll('[data-email-verification-form], [data-mfa-verification-form]');
 otpVerificationForms.forEach((emailVerificationForm) => {
     const otpInputs = [...emailVerificationForm.querySelectorAll('[data-otp-digit]')];

@@ -17,30 +17,57 @@ class DatabaseBackupAccessTest extends TestCase
     {
         $admin = $this->makeUser('admin', 'backup-admin');
         $backupService = Mockery::mock(DatabaseBackupService::class);
-        $backupService->shouldReceive('history')->once()->andReturn([[
-            'id' => 'e7f2341a-ae19-4b6a-84c0-71f4a8f57120',
-            'created_at' => '2026-11-22T13:00:00+08:00',
-            'source' => 'manual',
-            'size_bytes' => 1024,
-        ]]);
+        $backupService->shouldReceive('history')->once()->andReturn([
+            [
+                'id' => 'e7f2341a-ae19-4b6a-84c0-71f4a8f57120',
+                'created_at' => '2026-11-22T13:00:00+08:00',
+                'source' => 'manual',
+                'size_bytes' => 1024,
+                'verified_at' => '2026-11-22T13:05:00+08:00',
+                'verification_current' => true,
+                'deletable' => false,
+                'deletion_protection' => 'Newest verified backup protected',
+            ],
+            [
+                'id' => 'c294b84d-c29c-4c9d-9e83-36463eff1c98',
+                'created_at' => '2026-11-21T13:00:00+08:00',
+                'source' => 'scheduled',
+                'size_bytes' => 2048,
+                'verified_at' => '2026-11-21T13:05:00+08:00',
+                'verification_current' => true,
+                'deletable' => true,
+                'deletion_protection' => null,
+            ],
+        ]);
+        $backupService->shouldReceive('schedulerState')->once()->andReturn([]);
+        $backupService->shouldReceive('retentionPreview')->once()->with(0)->andReturn([]);
         $backupService->shouldReceive('create')
             ->once()
             ->with('manual', Mockery::on(fn (User $actor) => $actor->is($admin)))
-            ->andReturn(['id' => 'e7f2341a-ae19-4b6a-84c0-71f4a8f57120']);
+            ->andReturn([
+                'id' => 'e7f2341a-ae19-4b6a-84c0-71f4a8f57120',
+                'created_at' => '2026-11-22T13:00:00+08:00',
+                'size_bytes' => 1024,
+            ]);
         $this->app->instance(DatabaseBackupService::class, $backupService);
 
-        $this->actingAs($admin)
+        $response = $this->actingAs($admin)
             ->get(route('settings.system'))
             ->assertOk()
-            ->assertSee('Database backup and restore')
-            ->assertSee('Create manual backup')
-            ->assertSee('Download encrypted file')
-            ->assertSee('Verify and restore');
+            ->assertSee('Backup Management Center')
+            ->assertSee('CREATE BACKUP NOW')
+            ->assertSee('Download encrypted backup')
+            ->assertSee('Restore database backup')
+            ->assertSee('Delete Backup')
+            ->assertSee('Scheduler not verified');
+        $this->assertSame(1, substr_count($response->getContent(), 'data-backup-restore-form'));
+        $this->assertSame(2, substr_count($response->getContent(), 'data-restore-url='));
+        $this->assertSame(1, substr_count($response->getContent(), 'Permanently delete the'));
 
         $this->actingAs($admin)
             ->post(route('settings.system.backups.store'))
             ->assertRedirect()
-            ->assertSessionHas('success', 'Encrypted database backup created successfully.');
+            ->assertSessionHas('success');
     }
 
     public function test_admin_can_download_an_encrypted_backup_through_the_authorized_route(): void
@@ -80,9 +107,52 @@ class DatabaseBackupAccessTest extends TestCase
         foreach ($roles as $user) {
             $this->actingAs($user)->get(route('settings.system'))->assertForbidden();
             $this->actingAs($user)->post(route('settings.system.backups.store'))->assertForbidden();
+            $this->actingAs($user)->put(route('settings.system.backups.schedule'), [
+                'enabled' => '1',
+                'frequency' => 'daily',
+                'time' => '02:00',
+                'weekday' => 1,
+                'month_day' => 1,
+                'retention_days' => 0,
+            ])->assertForbidden();
             $this->actingAs($user)->get(route('settings.system.backups.download', $backupId))->assertForbidden();
+            $this->actingAs($user)->post(route('settings.system.backups.verify', $backupId))->assertForbidden();
             $this->actingAs($user)->post(route('settings.system.backups.restore', $backupId))->assertForbidden();
+            $this->actingAs($user)->delete(route('settings.system.backups.delete', $backupId))->assertForbidden();
+            $this->actingAs($user)->post(route('settings.system.backups.prune'))->assertForbidden();
         }
+    }
+
+    public function test_admin_can_delete_a_backup_through_the_authorized_route(): void
+    {
+        $admin = $this->makeUser('admin', 'backup-delete-admin');
+        $backupId = 'e7f2341a-ae19-4b6a-84c0-71f4a8f57120';
+        $backupService = Mockery::mock(DatabaseBackupService::class);
+        $backupService->shouldReceive('delete')
+            ->once()
+            ->with($backupId, Mockery::on(fn (User $actor) => $actor->is($admin)));
+        $this->app->instance(DatabaseBackupService::class, $backupService);
+
+        $this->actingAs($admin)
+            ->delete(route('settings.system.backups.delete', $backupId))
+            ->assertRedirect()
+            ->assertSessionHas('success', 'The selected backup and its metadata were deleted.');
+    }
+
+    public function test_admin_can_save_backup_schedule_and_optional_retention(): void
+    {
+        $admin = $this->makeUser('admin', 'backup-schedule-admin');
+
+        $this->actingAs($admin)->put(route('settings.system.backups.schedule'), [
+            'enabled' => '1',
+            'frequency' => 'monthly',
+            'time' => '03:15',
+            'weekday' => 1,
+            'month_day' => 15,
+            'retention_days' => 90,
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $this->assertSame('monthly', \App\Models\SystemSetting::find('database_backup_schedule')->value['frequency']);
     }
 
     public function test_restore_requires_current_password_and_exact_confirmation(): void

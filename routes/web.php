@@ -190,6 +190,16 @@ Route::middleware(['auth', 'active', 'account.setup'])->group(function () {
         Route::get('/settings/system', [SystemSettingsController::class, 'index'])->name('settings.system');
         Route::put('/settings/system', [SystemSettingsController::class, 'update'])->name('settings.system.update');
         Route::post('/settings/system/backups', [DatabaseBackupController::class, 'store'])->name('settings.system.backups.store');
+        Route::put('/settings/system/backups/schedule', [DatabaseBackupController::class, 'updateSchedule'])
+            ->name('settings.system.backups.schedule');
+        Route::post('/settings/system/backups/prune', [DatabaseBackupController::class, 'prune'])
+            ->name('settings.system.backups.prune');
+        Route::delete('/settings/system/backups/{backup}', [DatabaseBackupController::class, 'delete'])
+            ->whereUuid('backup')
+            ->name('settings.system.backups.delete');
+        Route::post('/settings/system/backups/{backup}/verify', [DatabaseBackupController::class, 'verify'])
+            ->whereUuid('backup')
+            ->name('settings.system.backups.verify');
         Route::get('/settings/system/backups/{backup}/download', [DatabaseBackupController::class, 'download'])
             ->whereUuid('backup')
             ->name('settings.system.backups.download');

@@ -10374,7 +10374,403 @@ body[data-role-theme] {
     }
 }
 
+.backup-center {
+    display: grid;
+    gap: 18px;
+}
+
+.backup-center > .panel-heading {
+    margin-bottom: -4px;
+}
+
+.backup-overview-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.backup-overview-card {
+    display: flex;
+    min-width: 0;
+    min-height: 126px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 15px;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    background: #fff;
+}
+
+.backup-overview-label {
+    color: #64748b;
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.07em;
+}
+
+.backup-overview-card > strong {
+    color: #102a43;
+    font-size: 1.1rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.backup-overview-card > small,
+.backup-cell-detail {
+    color: #64748b;
+    font-size: 0.72rem;
+    line-height: 1.45;
+}
+
+.backup-status {
+    display: inline-flex;
+    width: fit-content;
+    align-items: center;
+    padding: 4px 8px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    line-height: 1.25;
+}
+
+.backup-status.is-success {
+    border-color: #a7f3d0;
+    background: #ecfdf5;
+    color: #047857;
+}
+
+.backup-status.is-muted {
+    border-color: #e2e8f0;
+    background: #f8fafc;
+    color: #475569;
+}
+
+.backup-status.is-warning {
+    border-color: #fde68a;
+    background: #fffbeb;
+    color: #a16207;
+}
+
+.backup-status.is-danger {
+    border-color: #fecaca;
+    background: #fef2f2;
+    color: #b91c1c;
+}
+
+.backup-section-card {
+    display: grid;
+    gap: 14px;
+    padding: 16px;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    background: #fff;
+}
+
+.backup-section-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.backup-section-heading h3,
+.backup-manual-card h3 {
+    margin: 0;
+    color: #102a43;
+    font-size: 0.95rem;
+}
+
+.backup-section-heading p,
+.backup-manual-card p {
+    margin: 4px 0 0;
+    color: #64748b;
+    font-size: 0.78rem;
+}
+
+.backup-schedule-summary,
+.backup-health-message {
+    margin: 0;
+    color: #475569;
+    font-size: 0.78rem;
+    line-height: 1.5;
+}
+
+.backup-schedule-summary span {
+    padding: 0 5px;
+    color: #94a3b8;
+}
+
+.backup-failure-reason {
+    margin: 0;
+    padding: 10px 12px;
+    border-left: 3px solid #b91c1c;
+    border-radius: 5px;
+    background: #fef2f2;
+    color: #7f1d1d;
+    font-size: 0.76rem;
+    overflow-wrap: anywhere;
+}
+
+.backup-settings-form {
+    padding-top: 14px;
+    border-top: 1px solid #e2e8f0;
+}
+
+.backup-settings-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
+    gap: 13px;
+}
+
+.backup-settings-grid > label {
+    display: grid;
+    min-width: 0;
+    gap: 5px;
+    color: #334155;
+    font-size: 0.76rem;
+    font-weight: 600;
+}
+
+.backup-settings-grid > label > small {
+    color: #64748b;
+    font-size: 0.68rem;
+    font-weight: 400;
+}
+
+.backup-settings-grid > label[hidden] {
+    display: none !important;
+}
+
+.backup-setting-toggle {
+    grid-column: 1 / -1;
+    display: flex !important;
+    align-items: flex-start;
+    gap: 9px !important;
+}
+
+.backup-setting-toggle input {
+    margin-top: 3px;
+}
+
+.backup-setting-toggle span,
+.backup-setting-toggle small {
+    display: block;
+}
+
+.backup-manual-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 16px;
+    border: 1px solid #dbeafe;
+    border-left: 4px solid var(--role-primary, #1d4ed8);
+    border-radius: 12px;
+    background: #fff;
+}
+
+.backup-manual-card form {
+    flex: 0 0 auto;
+}
+
+.backup-actions-cell {
+    min-width: 190px;
+}
+
+.backup-actions-cell > * {
+    margin: 0 0 6px;
+}
+
+.backup-actions-cell form {
+    display: inline-block;
+}
+
+.backup-cell-detail {
+    display: block;
+    margin-top: 3px;
+}
+
+.backup-restore-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+}
+
+.backup-restore-form label {
+    display: grid;
+    gap: 5px;
+    color: #334155;
+    font-size: 0.74rem;
+    font-weight: 600;
+}
+
+.backup-restore-dialog {
+    width: min(520px, calc(100vw - 32px));
+    max-width: none;
+    max-height: calc(100dvh - 32px);
+    padding: 20px;
+    overflow-y: auto;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    background: #fff;
+    color: #334155;
+    box-shadow: 0 24px 70px rgb(15 23 42 / 24%);
+}
+
+.backup-restore-dialog[open] {
+    animation: backup-dialog-enter 160ms ease-out;
+}
+
+.backup-restore-dialog::backdrop {
+    background: rgb(15 23 42 / 48%);
+    backdrop-filter: blur(2px);
+}
+
+.backup-restore-dialog-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.backup-restore-dialog-heading h3 {
+    margin: 0;
+    color: #102a43;
+    font-size: 1rem;
+}
+
+.backup-restore-dialog-heading p {
+    margin: 5px 0 0;
+    color: #64748b;
+    font-size: 0.76rem;
+}
+
+.backup-dialog-close {
+    display: grid;
+    width: 32px;
+    height: 32px;
+    flex: 0 0 auto;
+    place-items: center;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background: #fff;
+    color: #475569;
+    cursor: pointer;
+    font-size: 1.2rem;
+}
+
+.backup-restore-summary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+    margin: 0 0 14px;
+}
+
+.backup-restore-summary > div {
+    min-width: 0;
+    padding: 10px;
+    border-radius: 8px;
+    background: #f8fafc;
+}
+
+.backup-restore-summary dt {
+    color: #64748b;
+    font-size: 0.67rem;
+}
+
+.backup-restore-summary dd {
+    margin: 4px 0 0;
+    overflow-wrap: anywhere;
+    color: #334155;
+    font-size: 0.76rem;
+    font-weight: 600;
+}
+
+.backup-restore-warning {
+    margin: 0 0 15px;
+    padding: 11px 12px;
+    border-left: 3px solid #b91c1c;
+    border-radius: 5px;
+    background: #fef2f2;
+    color: #7f1d1d;
+    font-size: 0.75rem;
+    line-height: 1.5;
+}
+
+.backup-restore-dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding-top: 3px;
+}
+
+.backup-restore-dialog form[aria-busy="true"] {
+    opacity: 0.75;
+}
+
+@keyframes backup-dialog-enter {
+    from {
+        opacity: 0;
+        transform: translateY(6px) scale(0.99);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+.backup-retention-section {
+    border-left: 4px solid #64748b;
+}
+
+@media (max-width: 900px) {
+    .backup-overview-grid,
+    .backup-settings-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 600px) {
+    .backup-overview-grid,
+    .backup-settings-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .backup-restore-summary {
+        grid-template-columns: 1fr;
+    }
+
+    .backup-setting-toggle {
+        grid-column: auto;
+    }
+
+    .backup-manual-card,
+    .backup-section-heading {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .backup-manual-card form,
+    .backup-manual-card .button {
+        width: 100%;
+    }
+
+    .backup-actions-cell form,
+    .backup-actions-cell > .button {
+        display: block;
+        width: fit-content;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
+    .backup-restore-dialog[open] {
+        animation: none;
+    }
+
     .app-shell *,
     .app-shell *::before,
     .app-shell *::after,

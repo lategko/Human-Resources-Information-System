@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\DatabaseBackupSchedule;
 use App\Services\DatabaseBackupService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -12,8 +13,18 @@ use Illuminate\View\View;
 
 class SystemSettingsController extends Controller
 {
-    public function index(DatabaseBackupService $backupService): View
-    {
+    public function index(
+        DatabaseBackupService $backupService,
+        DatabaseBackupSchedule $backupSchedule
+    ): View {
+        $databaseBackups = $backupService->history();
+        $scheduleSettings = $backupSchedule->settings();
+        $schedulerState = $backupService->schedulerState();
+        $lastSuccessfulBackup = collect($databaseBackups)->first(
+            fn (array $backup) => ! isset($backup['error'])
+        );
+        $retentionCandidates = $backupService->retentionPreview($scheduleSettings['retention_days']);
+
         return view('settings.system', [
             'workweekDays' => SystemSetting::find('workweek_days')?->value ?? [1, 2, 3, 4, 5],
             'alternateHrReviewerId' => SystemSetting::find('leave_alternate_hr_reviewer_id')?->value,
@@ -21,7 +32,19 @@ class SystemSettingsController extends Controller
             'hrReviewers' => User::query()->where('role', 'admin')->where('is_active', true)->orderBy('name')->get(),
             'designatedApprovers' => User::query()->where('role', 'admin')->where('can_final_approve', true)
                 ->where('is_active', true)->orderBy('name')->get(),
-            'databaseBackups' => $backupService->history(),
+            'databaseBackups' => $databaseBackups,
+            'backupSchedule' => $scheduleSettings,
+            'backupSchedulerState' => $schedulerState,
+            'backupOverview' => [
+                'automatic_status' => $backupSchedule->healthStatus($scheduleSettings, $schedulerState),
+                'next_scheduled_at' => $backupSchedule->nextRunAt(),
+                'last_successful_backup' => $lastSuccessfulBackup,
+                'available_count' => count(array_filter(
+                    $databaseBackups,
+                    fn (array $backup) => ! isset($backup['error'])
+                )),
+                'retention_eligible_count' => count($retentionCandidates),
+            ],
         ]);
     }
 
