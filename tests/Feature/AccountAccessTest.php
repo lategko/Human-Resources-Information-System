@@ -103,6 +103,13 @@ class AccountAccessTest extends TestCase
                 'office_head' => '<span>My employees</span>',
                 'employee' => '<span>My employee record</span>',
             }, $sidebar[1]);
+            $this->assertStringContainsString('<span class="nav-caption">WORKSPACE</span>', $sidebar[1]);
+            $this->assertStringContainsString('<span class="nav-caption">HR OPERATIONS</span>', $sidebar[1]);
+            $this->assertStringContainsString('<span class="nav-caption">ACCOUNT</span>', $sidebar[1]);
+            $this->assertSame(
+                $role === 'admin',
+                str_contains($sidebar[1], '<span class="nav-caption">SYSTEM ADMINISTRATION</span>')
+            );
             $restrictedRoute = match ($role) {
                 'mayor' => route('users.index'),
                 'office_head' => route('settings.system'),
@@ -122,6 +129,32 @@ class AccountAccessTest extends TestCase
             $this->assertGuest();
             $this->assertNotSame($sessionId, session()->getId());
         }
+    }
+
+    public function test_personal_leave_route_does_not_activate_the_leave_management_link(): void
+    {
+        $department = Department::create(['name' => 'Administration']);
+        $admin = User::factory()->create([
+            'email_verified_at' => now(),
+            'role' => 'admin',
+            'is_active' => true,
+        ]);
+        Employee::create([
+            'user_id' => $admin->id,
+            'department_id' => $department->id,
+            'employee_no' => 'ADMIN-001',
+            'first_name' => 'Admin',
+            'last_name' => 'User',
+        ]);
+
+        $response = $this->actingAs($admin)->get(route('leave.index', ['mine' => 1]))->assertOk();
+        preg_match('/<aside id="primary-navigation".*?>(.*?)<\/aside>/s', $response->getContent(), $sidebar);
+        $this->assertArrayHasKey(1, $sidebar);
+        $this->assertSame(1, substr_count($sidebar[1], 'class="active"'));
+        $this->assertStringContainsString(
+            'href="'.route('leave.index', ['mine' => 1]).'" class="active"',
+            $sidebar[1]
+        );
     }
 
     public function test_login_uses_generic_feedback_for_wrong_password_and_unknown_email(): void

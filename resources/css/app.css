@@ -14302,3 +14302,65 @@ html[data-theme="dark"] .swal2-popup .swal2-loader {
         transform: none;
     }
 }
+
+.app-shell .sidebar {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+}
+
+.app-shell .brand,
+.app-shell .sidebar-profile,
+.app-shell .sidebar-bottom {
+    flex: 0 0 auto;
+}
+
+.app-shell .side-nav {
+    flex: 1 1 auto;
+    min-height: 0;
+    overscroll-behavior-y: contain;
+}
+
+.app-shell .nav-caption {
+    position: relative;
+    display: block;
+    align-self: stretch;
+    margin: 15px 10px 7px;
+    color: #a4afb8;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    line-height: 1.25;
+    text-transform: uppercase;
+}
+
+.app-shell .side-nav > .nav-caption:not(:first-child) {
+    margin-top: 10px;
+    padding-top: 11px;
+}
+
+.app-shell .side-nav > .nav-caption:not(:first-child)::before {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 1px;
+    background: rgb(255 255 255 / 11%);
+    content: "";
+}
+
+.app-shell .side-nav a {
+    min-height: 42px;
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 1.4;
+    transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+
+.app-shell .side-nav a.active > svg {
+    color: #e9fbff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .app-shell .side-nav a {
+        transition-duration: 0.01ms;
+    }
+}
