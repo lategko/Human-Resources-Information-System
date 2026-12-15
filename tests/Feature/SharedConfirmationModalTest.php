@@ -27,6 +27,25 @@ class SharedConfirmationModalTest extends TestCase
             ->assertSee('data-confirm-title="Save Department Changes?"', false);
     }
 
+    public function test_both_logout_controls_render_a_confirmation_prompt(): void
+    {
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'is_active' => true,
+            'account_setup_completed' => true,
+        ]);
+
+        $response = $this->actingAs($admin)
+            ->get(route('departments.index'))
+            ->assertOk()
+            ->assertSee('data-confirm-type="warning"', false)
+            ->assertSee('data-confirm-title="Sign out?"', false)
+            ->assertSee('data-confirm-message="Are you sure you want to sign out?"', false)
+            ->assertSee('data-confirm-text="Sign out"', false);
+
+        $this->assertSame(2, substr_count($response->getContent(), 'data-confirm-title="Sign out?"'));
+    }
+
     public function test_password_recovery_pages_use_the_shared_flash_notice(): void
     {
         $this->withSession(['status' => 'Password link sent.'])

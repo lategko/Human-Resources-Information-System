@@ -132,7 +132,7 @@
                     <span><strong>Account information</strong><small>{{ $currentUser->name }}</small></span>
                     <i class="sidebar-account-arrow" data-lucide="chevron-right" aria-hidden="true"></i>
                 </a>
-                <form method="POST" action="{{ route('logout') }}">@csrf<button class="logout-button" type="submit"><i data-lucide="log-out" aria-hidden="true"></i>Sign out</button></form>
+                <form method="POST" action="{{ route('logout') }}" data-confirm-type="warning" data-confirm-title="Sign out?" data-confirm-message="Are you sure you want to sign out?" data-confirm-text="Sign out">@csrf<button class="logout-button" type="submit"><i data-lucide="log-out" aria-hidden="true"></i>Sign out</button></form>
             </div>
         </aside>
         <button class="sidebar-scrim" type="button" x-show="sidebarOpen" x-transition.opacity @click="sidebarOpen=false" aria-label="Close navigation" x-cloak></button>
@@ -224,7 +224,7 @@
                             <a href="{{ route('account.profile') }}"><i data-lucide="user-round" aria-hidden="true"></i> My profile</a>
                             <a href="{{ route('account.profile.edit') }}"><i data-lucide="user-round-pen" aria-hidden="true"></i> Edit profile</a>
                             <a href="{{ route('account.profile') }}#change-password"><i data-lucide="key-round" aria-hidden="true"></i> Change password</a>
-                            <form method="POST" action="{{ route('logout') }}">@csrf<button type="submit"><i data-lucide="log-out" aria-hidden="true"></i> Sign out</button></form>
+                            <form method="POST" action="{{ route('logout') }}" data-confirm-type="warning" data-confirm-title="Sign out?" data-confirm-message="Are you sure you want to sign out?" data-confirm-text="Sign out">@csrf<button type="submit"><i data-lucide="log-out" aria-hidden="true"></i> Sign out</button></form>
                         </div>
                     </div>
                 </div>
