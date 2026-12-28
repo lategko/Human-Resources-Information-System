@@ -207,7 +207,7 @@
                 <h2>Recent leave requests</h2>
                 <p>Applications from your assigned department</p>
             </div><a href="{{ route('leave.index') }}" class="text-link">View all <i data-lucide="arrow-right"></i></a>
-        </div>
+        </div>  
         @forelse($recentApplications as $application)
         <a class="application-row" href="{{ route('leave.show', $application) }}"><span class="row-date">{{ $application->created_at->format('M d') }}</span><span class="row-main"><b>{{ $application->employee->full_name }}</b><small>{{ $application->leaveType->name }}</small></span><span class="status-tag status-{{ \Illuminate\Support\Str::slug($application->status) }}">{{ $application->status }}</span></a>
         @empty<p class="empty-note">No leave requests have been recorded for your department.</p>@endforelse

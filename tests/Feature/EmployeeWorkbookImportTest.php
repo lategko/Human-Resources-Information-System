@@ -170,6 +170,7 @@ class EmployeeWorkbookImportTest extends TestCase
             'login' => ' '.$employee->user->username.' ',
             'password' => 'incorrect-temporary-password',
         ])->assertSessionHasErrors('login');
+        $this->travel(30)->seconds();
         $this->post(route('login.store'), [
             'login' => $employee->user->username,
             'password' => $temporaryPassword,

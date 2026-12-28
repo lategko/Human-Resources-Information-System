@@ -46,6 +46,6 @@ class PublicLandingWorkflowTest extends TestCase
             ->assertSee(route('login'), false)
             ->assertSee('Sign In')
             ->assertSee('Access HRIS Portal')
-            ->assertSee('Ready to Access Municipal HR Services?');
+            ->assertDontSee('Ready to Access Municipal HR Services?');
     }
 }

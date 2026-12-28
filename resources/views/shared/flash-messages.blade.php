@@ -1,6 +1,7 @@
 @php
     $showValidationErrors = $showValidationErrors ?? true;
     $flashNotices = collect([
+        ['type' => 'success', 'title' => 'Welcome back!', 'message' => session('login_success')],
         ['type' => 'success', 'title' => 'Success', 'message' => session('success')],
         ['type' => 'warning', 'title' => 'Review required', 'message' => session('warning')],
         ['type' => 'error', 'title' => 'Unable to complete the request', 'message' => session('error')],
@@ -22,7 +23,10 @@
 @if($flashNotices->isNotEmpty())
     <div class="hris-flash-stack" data-hris-flash @if($showValidationErrors && $errors->any()) id="validation-errors" @endif>
         @foreach($flashNotices as $notice)
-            <section class="hris-notice hris-notice-{{ $notice['type'] }}" role="{{ $notice['type'] === 'error' ? 'alert' : 'status' }}">
+            <section class="hris-notice hris-notice-{{ $notice['type'] }} {{ $notice['title'] === 'Welcome back!' ? 'hris-login-success' : '' }}" role="{{ $notice['type'] === 'error' ? 'alert' : 'status' }}">
+                @if($notice['title'] === 'Welcome back!')
+                    <span class="hris-login-success-icon" aria-hidden="true"><i data-lucide="circle-check"></i></span>
+                @endif
                 <div class="hris-notice-copy">
                     <strong>{{ $notice['title'] }}</strong>
                     @if($notice['message'])

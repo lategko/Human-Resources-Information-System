@@ -224,13 +224,6 @@
                     </ul>
                 </div>
 
-                <div class="workflow-cta">
-                    <div>
-                        <h3>Ready to Access Municipal HR Services?</h3>
-                        <p>Access the Municipality of Camalaniugan Human Resource Information System through your authorized account.</p>
-                    </div>
-                    <a class="button button-primary workflow-cta-button" href="{{ route('login') }}">Access HRIS Portal</a>
-                </div>
             </div>
         </section>
 

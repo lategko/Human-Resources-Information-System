@@ -11,9 +11,10 @@ use App\Services\EmployeeUsernameGenerator;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
@@ -34,15 +35,20 @@ class UsernameAuthenticationTest extends TestCase
         $this->assertGuest();
         $this->get(route('dashboard'))->assertRedirect(route('login'));
 
-        Notification::assertSentTo($admin, \App\Notifications\PrivilegedLoginOtp::class);
+        Notification::assertSentTo($admin, PrivilegedLoginOtp::class);
         $otp = null;
-        Notification::sent($admin, \App\Notifications\PrivilegedLoginOtp::class, function ($notification) use (&$otp): bool {
+        Notification::sent($admin, PrivilegedLoginOtp::class, function ($notification) use (&$otp): bool {
             $otp = $notification->code;
+
             return true;
         });
         $this->post(route('mfa.verify.store'), ['code' => $otp])
             ->assertRedirect(route('dashboard'));
         $this->assertAuthenticatedAs($admin);
+        $this->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('Welcome back!')
+            ->assertSee('Your credentials have been verified. Redirecting you to your dashboard...');
 
         $this->post(route('logout'));
         $this->post(route('login.store'), [
@@ -106,6 +112,7 @@ class UsernameAuthenticationTest extends TestCase
         Notification::assertNothingSent();
         $this->assertNull($admin->fresh()->email_verified_at);
 
+        $this->travel(30)->seconds();
         $this->post(route('login.store'), [
             'login' => $admin->username,
             'password' => 'SecurePassword123!',
@@ -118,18 +125,22 @@ class UsernameAuthenticationTest extends TestCase
         $mfaCode = null;
         Notification::sent($admin, PrivilegedLoginOtp::class, function ($notification) use (&$mfaCode): bool {
             $mfaCode = $notification->code;
+
             return true;
         });
         $this->assertIsString($mfaCode);
         $this->assertMatchesRegularExpression('/^\d{6}$/', $mfaCode);
         Queue::assertNothingPushed();
+        $this->assertSame(1, (int) DB::table('login_attempts')->value('failed_attempts'));
 
         $this->post(route('mfa.verify.store'), ['code' => '000000'])
             ->assertSessionHasErrors('code');
+        $this->assertDatabaseHas('audit_logs', ['action' => 'auth.login_failed']);
         $this->post(route('mfa.verify.store'), ['code' => $mfaCode])
             ->assertRedirect(route('dashboard'));
         $this->assertAuthenticatedAs($admin);
         $this->assertNull($admin->fresh()->email_verified_at);
+        $this->assertSame(0, (int) DB::table('login_attempts')->value('failed_attempts'));
     }
 
     public function test_unverified_privileged_login_mfa_code_expires_after_ten_minutes(): void
@@ -186,6 +197,7 @@ class UsernameAuthenticationTest extends TestCase
             $code = null;
             Notification::sent($user, PrivilegedLoginOtp::class, function ($notification) use (&$code): bool {
                 $code = $notification->code;
+
                 return true;
             });
             $this->post(route('mfa.verify.store'), ['code' => $code])
@@ -405,7 +417,8 @@ class UsernameAuthenticationTest extends TestCase
         }
 
         $this->get(route('login'))
-            ->assertSee('The provided username/email and password do not match our records.')
+            ->assertSee('Sign-in unavailable')
+            ->assertSee('Your account is currently unavailable. Please contact your HR administrator for assistance.')
             ->assertDontSee('inactive or restricted');
     }
 
@@ -423,11 +436,12 @@ class UsernameAuthenticationTest extends TestCase
             $this->assertGuest();
             $this->get(route('dashboard'))->assertRedirect(route('login'));
 
-            Notification::assertSentTo($user, \App\Notifications\PrivilegedLoginOtp::class);
+            Notification::assertSentTo($user, PrivilegedLoginOtp::class);
 
             $otp = null;
-            Notification::sent($user, \App\Notifications\PrivilegedLoginOtp::class, function ($notification) use (&$otp): bool {
+            Notification::sent($user, PrivilegedLoginOtp::class, function ($notification) use (&$otp): bool {
                 $otp = $notification->code;
+
                 return true;
             });
             $this->post(route('mfa.verify.store'), ['code' => $otp])
@@ -530,8 +544,9 @@ class UsernameAuthenticationTest extends TestCase
         ])->assertRedirect(route('mfa.verify'));
 
         $otp = null;
-        Notification::sent($admin, \App\Notifications\PrivilegedLoginOtp::class, function ($notification) use (&$otp): bool {
+        Notification::sent($admin, PrivilegedLoginOtp::class, function ($notification) use (&$otp): bool {
             $otp = $notification->code;
+
             return true;
         });
         Cache::forget('hris:mfa:otp:'.$admin->id);
@@ -544,8 +559,9 @@ class UsernameAuthenticationTest extends TestCase
             'password' => 'SecurePassword123!',
         ])->assertRedirect(route('mfa.verify'));
 
-        Notification::sent($admin, \App\Notifications\PrivilegedLoginOtp::class, function ($notification) use (&$otp): bool {
+        Notification::sent($admin, PrivilegedLoginOtp::class, function ($notification) use (&$otp): bool {
             $otp = $notification->code;
+
             return true;
         });
         $this->post(route('mfa.verify.store'), ['code' => $otp])
@@ -760,6 +776,7 @@ class UsernameAuthenticationTest extends TestCase
             ...$extra,
         ]);
         $user->forceFill(['email_verified_at' => now()])->save();
+
         return $user;
     }
 }

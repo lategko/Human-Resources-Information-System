@@ -6,11 +6,10 @@ use App\Models\Department;
 use App\Models\Employee;
 use App\Models\User;
 use App\Notifications\EmailVerificationOtp;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
-use Illuminate\Auth\Notifications\ResetPassword;
 use Tests\TestCase;
 
 class AccountAccessTest extends TestCase
@@ -169,12 +168,13 @@ class AccountAccessTest extends TestCase
             'email' => $user->email,
             'password' => 'IncorrectPassword123!',
         ])->assertSessionHasErrors('email')
-            ->assertSessionHasErrors(['email' => 'The provided username/email and password do not match our records.'])
+            ->assertSessionHasErrors(['email' => 'The username/email address or password you entered is incorrect. Please check your credentials and try again.'])
             ->assertSessionHas('_old_input.login', $user->email);
         $this->assertArrayNotHasKey('password', session('_old_input', []));
         $this->assertGuest();
-        $this->get(route('login'))
-            ->assertSee('The provided username/email and password do not match our records.')
+        $wrongPasswordResponse = $this->get(route('login'))
+            ->assertSee('Sign-in unsuccessful')
+            ->assertSee('The username/email address or password you entered is incorrect. Please check your credentials and try again.')
             ->assertSee('aria-invalid="true"', false)
             ->assertSee('value="authorized@example.test"', false)
             ->assertDontSee('value="IncorrectPassword123!"', false)
@@ -184,11 +184,46 @@ class AccountAccessTest extends TestCase
             'email' => 'unknown@example.test',
             'password' => 'CorrectPassword123!',
         ])->assertSessionHasErrors('email')
-            ->assertSessionHasErrors(['email' => 'The provided username/email and password do not match our records.']);
+            ->assertSessionHasErrors(['email' => 'The username/email address or password you entered is incorrect. Please check your credentials and try again.']);
         $this->assertGuest();
-        $this->get(route('login'))
-            ->assertSee('The provided username/email and password do not match our records.')
+        $unknownEmailResponse = $this->get(route('login'))
+            ->assertSee('Sign-in unsuccessful')
+            ->assertSee('The username/email address or password you entered is incorrect. Please check your credentials and try again.')
             ->assertSee('value="unknown@example.test"', false);
+        $noticeText = static function (string $html): array {
+            preg_match('/<strong data-login-notice-title>(.*?)<\/strong>\s*<p data-login-notice-message>(.*?)<\/p>/s', $html, $matches);
+
+            return array_slice($matches, 1, 2);
+        };
+        $this->assertSame($noticeText($wrongPasswordResponse->getContent()), $noticeText($unknownEmailResponse->getContent()));
+    }
+
+    public function test_successful_employee_login_shows_the_welcome_notification(): void
+    {
+        $department = Department::create(['name' => 'Welcome Test']);
+        $user = User::factory()->create([
+            'email' => 'welcome@example.test',
+            'password' => 'CorrectPassword123!',
+            'is_active' => true,
+        ]);
+        Employee::create([
+            'user_id' => $user->id,
+            'department_id' => $department->id,
+            'employee_no' => 'EMP-WELCOME',
+            'first_name' => 'Welcome',
+            'last_name' => 'User',
+        ]);
+
+        $this->post(route('login.store'), [
+            'login' => $user->email,
+            'password' => 'CorrectPassword123!',
+        ])->assertRedirect(route('dashboard'));
+
+        $this->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('Welcome back!')
+            ->assertSee('Your credentials have been verified. Redirecting you to your dashboard...')
+            ->assertSee('data-lucide="circle-check"', false);
     }
 
     public function test_login_requires_both_credentials(): void
@@ -285,8 +320,23 @@ class AccountAccessTest extends TestCase
         $this->post(route('login.store'), [
             'email' => $inactive->email,
             'password' => 'InitialPassword123!',
-        ])->assertSessionHasErrors('email');
+        ])->assertSessionHasErrors([
+            'email' => 'Your account is currently unavailable. Please contact your HR administrator for assistance.',
+        ])->assertSessionHas('login_notice', 'unavailable');
         $this->assertGuest();
+        $this->get(route('login'))
+            ->assertSee('Sign-in unavailable')
+            ->assertSee('Your account is currently unavailable. Please contact your HR administrator for assistance.');
+        $this->post(route('login.store'), [
+            'email' => $inactive->email,
+            'password' => 'WrongPassword123!',
+        ])->assertSessionHasErrors([
+            'email' => 'The username/email address or password you entered is incorrect. Please check your credentials and try again.',
+        ]);
+        $this->get(route('login'))
+            ->assertSee('Sign-in unsuccessful')
+            ->assertDontSee('Sign-in unavailable')
+            ->assertSee('The username/email address or password you entered is incorrect. Please check your credentials and try again.');
 
         $invalidRole = User::factory()->create([
             'email' => 'invalid-role@example.test',

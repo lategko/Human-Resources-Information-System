@@ -5,13 +5,14 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\LoginAttemptBlocker;
 use App\Services\PrivilegedMfaChallengeService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
@@ -49,8 +50,11 @@ class MfaChallengeController extends Controller
         return back()->with('status', 'A new sign-in verification code was sent to your registered email address.');
     }
 
-    public function store(Request $request, AuditLogger $auditLogger): RedirectResponse
-    {
+    public function store(
+        Request $request,
+        AuditLogger $auditLogger,
+        LoginAttemptBlocker $loginAttemptBlocker,
+    ): RedirectResponse {
         $data = $request->validate([
             'code' => ['required', 'string', 'max:255'],
         ]);
@@ -83,9 +87,11 @@ class MfaChallengeController extends Controller
                         $lockedUser->forceFill([
                             'mfa_recovery_codes' => array_values($recoveryCodes),
                         ])->save();
+
                         return true;
                     }
                 }
+
                 return false;
             });
         }
@@ -93,6 +99,10 @@ class MfaChallengeController extends Controller
         if (! $otpValid && ! $recoveryCodeUsed) {
             $attempts = (int) $request->session()->get('hris.mfa.attempts', 0) + 1;
             $request->session()->put('hris.mfa.attempts', $attempts);
+            $auditLogger->record('auth.login_failed', $user, [
+                'method' => 'mfa',
+                'failed_attempts' => $attempts,
+            ]);
             if ($attempts >= 5) {
                 Cache::forget('hris:mfa:otp:'.$user->id);
                 $this->clearPendingChallenge($request);
@@ -113,12 +123,14 @@ class MfaChallengeController extends Controller
 
         Auth::login($user, $remember);
         $request->session()->regenerate();
+        $loginAttemptBlocker->reset($loginAttemptBlocker->identifierHash($user, ''));
         $auditLogger->record('auth.login');
 
         return redirect()->route(! $user->isAdministrator()
             && ($user->must_change_password || ! $user->account_setup_completed)
             ? 'account.setup'
-            : 'dashboard');
+            : 'dashboard')
+            ->with('login_success', 'Your credentials have been verified. Redirecting you to your dashboard...');
     }
 
     private function clearPendingChallenge(Request $request): void

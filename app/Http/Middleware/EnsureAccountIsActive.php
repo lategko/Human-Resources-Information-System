@@ -18,8 +18,8 @@ class EnsureAccountIsActive
             $request->session()->regenerateToken();
 
             return redirect()->route('login')->withErrors([
-                'email' => 'This account is inactive. Contact the system administrator.',
-            ]);
+                'login' => 'Your account is currently unavailable. Please contact your HR administrator for assistance.',
+            ])->with('login_notice', 'unavailable');
         }
 
         if (! in_array($request->user()->role, User::VALID_ROLES, true)) {
@@ -28,8 +28,8 @@ class EnsureAccountIsActive
             $request->session()->regenerateToken();
 
             return redirect()->route('login')->withErrors([
-                'email' => 'This account has no valid assigned role. Contact the system administrator.',
-            ]);
+                'login' => 'Your account is currently unavailable. Please contact your HR administrator for assistance.',
+            ])->with('login_notice', 'unavailable');
         }
 
         return $next($request);
