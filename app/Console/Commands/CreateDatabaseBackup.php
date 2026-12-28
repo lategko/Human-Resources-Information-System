@@ -11,7 +11,7 @@ class CreateDatabaseBackup extends Command
 {
     protected $signature = 'hris:backup {--source=scheduled}';
 
-    protected $description = 'Create an encrypted private backup of the HRIS MySQL database';
+    protected $description = 'Create an encrypted private backup of the HRIS database and uploaded files';
 
     public function handle(DatabaseBackupService $backupService): int
     {
@@ -44,7 +44,7 @@ class CreateDatabaseBackup extends Command
             return self::FAILURE;
         }
 
-        $this->info('Encrypted database backup created: '.$manifest['id']);
+        $this->info('Encrypted database and uploaded-file backup created: '.$manifest['id']);
 
         return self::SUCCESS;
     }

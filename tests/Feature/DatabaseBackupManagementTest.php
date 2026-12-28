@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\SystemSetting;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\BackupFileArchiveService;
 use App\Services\DatabaseBackupSchedule;
 use App\Services\DatabaseBackupService;
 use Carbon\Carbon;
@@ -389,6 +390,97 @@ class DatabaseBackupManagementTest extends TestCase
         $metadata = json_decode($audit->metadata, true);
         $this->assertSame($oldVerified, $metadata['backup_id']);
         $this->assertSame('individual', $metadata['deletion_type']);
+        $this->assertTrue($metadata['backup_file_removed']);
+        $this->assertTrue($metadata['metadata_removed']);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'database_backup.deletion_started',
+            'user_id' => $actor->id,
+        ]);
+    }
+
+    public function test_backup_deletion_audit_records_completion_only_after_files_are_removed(): void
+    {
+        $olderVerified = (string) Str::uuid();
+        $latestVerified = (string) Str::uuid();
+        $this->writeManifest($olderVerified, 'older-verified', [
+            'created_at' => '2026-10-01T10:00:00+08:00',
+            'verified_at' => '2026-10-01T10:05:00+08:00',
+        ]);
+        $this->writeManifest($latestVerified, 'latest-verified', [
+            'created_at' => '2026-11-01T10:00:00+08:00',
+            'verified_at' => '2026-11-01T10:05:00+08:00',
+        ]);
+        $backupPath = $this->backupPath($olderVerified);
+        $manifestPath = $this->backupDirectory.DIRECTORY_SEPARATOR.$olderVerified.'.json';
+        $actions = [];
+        $logger = Mockery::mock(AuditLogger::class);
+        $logger->shouldReceive('record')->twice()->withArgs(
+            function ($action, $subject, $metadata) use (&$actions, $backupPath, $manifestPath): bool {
+                $actions[] = $action;
+                if ($action === 'database_backup.deletion_started') {
+                    $this->assertFileExists($backupPath);
+                    $this->assertFileExists($manifestPath);
+                }
+                if ($action === 'database_backup.deleted') {
+                    $this->assertFileDoesNotExist($backupPath);
+                    $this->assertFileDoesNotExist($manifestPath);
+                    $this->assertTrue($metadata['backup_file_removed']);
+                    $this->assertTrue($metadata['metadata_removed']);
+                }
+
+                return true;
+            }
+        );
+        $actor = $this->makeAdmin();
+        $this->actingAs($actor);
+        $service = new DatabaseBackupService($logger, app(BackupFileArchiveService::class));
+
+        $service->delete($olderVerified, $actor);
+
+        $this->assertSame(['database_backup.deletion_started', 'database_backup.deleted'], $actions);
+    }
+
+    public function test_partial_backup_deletion_is_audited_as_failed(): void
+    {
+        $id = (string) Str::uuid();
+        $this->writeManifest($id, 'partial-delete', ['source' => 'manual']);
+        $backupPath = $this->backupPath($id);
+        $manifestPath = $this->backupDirectory.DIRECTORY_SEPARATOR.$id.'.json';
+        $actions = [];
+        $logger = Mockery::mock(AuditLogger::class);
+        $logger->shouldReceive('record')->twice()->withArgs(
+            function ($action, $subject, $metadata) use (&$actions, $manifestPath, $backupPath): bool {
+                $actions[] = $action;
+                if ($action === 'database_backup.deletion_started') {
+                    $this->assertFileExists($backupPath);
+                    $this->assertFileExists($manifestPath);
+                    $this->assertTrue(unlink($manifestPath));
+                    $this->assertTrue(mkdir($manifestPath));
+                }
+                if ($action === 'database_backup.deletion_failed') {
+                    $this->assertFileDoesNotExist($backupPath);
+                    $this->assertDirectoryExists($manifestPath);
+                    $this->assertTrue($metadata['backup_file_removed']);
+                    $this->assertFalse($metadata['metadata_removed']);
+                }
+
+                return true;
+            }
+        );
+        $actor = $this->makeAdmin();
+        $this->actingAs($actor);
+        $service = new DatabaseBackupService($logger, app(BackupFileArchiveService::class));
+
+        try {
+            $service->delete($id, $actor);
+            $this->fail('A partial deletion must not be reported as completed.');
+        } catch (RuntimeException) {
+            $this->assertSame(['database_backup.deletion_started', 'database_backup.deletion_failed'], $actions);
+        } finally {
+            if (is_dir($manifestPath)) {
+                rmdir($manifestPath);
+            }
+        }
     }
 
     public function test_individual_delete_protects_safety_and_latest_verified_backups(): void

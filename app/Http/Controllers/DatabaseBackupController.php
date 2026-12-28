@@ -30,6 +30,7 @@ class DatabaseBackupController extends Controller
             'Encrypted and integrity-verified backup created on '.\Illuminate\Support\Carbon::parse($manifest['created_at'])
                 ->timezone('Asia/Manila')->format('M j, Y g:i A')
                 .' ('.number_format($manifest['size_bytes'] / 1048576, 2).' MB).'
+                .' Includes '.number_format((int) ($manifest['file_count'] ?? 0)).' uploaded file(s).'
         );
     }
 
@@ -64,9 +65,13 @@ class DatabaseBackupController extends Controller
             return back()->with('error', 'Backup verification failed: '.$exception->getMessage());
         }
 
+        $components = ($manifest['version'] ?? null) === 1
+            ? 'Database backup integrity verified'
+            : 'Database and uploaded-file backup integrity verified';
+
         return back()->with(
             'success',
-            'Backup integrity verified on '.\Illuminate\Support\Carbon::parse($manifest['verified_at'])
+            $components.' on '.\Illuminate\Support\Carbon::parse($manifest['verified_at'])
                 ->timezone('Asia/Manila')->format('M j, Y g:i A').'.'
         );
     }
@@ -127,6 +132,10 @@ class DatabaseBackupController extends Controller
         string $backup,
         DatabaseBackupService $backupService
     ): RedirectResponse {
+        $request->validate([
+            'password' => ['required', 'current_password'],
+        ]);
+
         try {
             $backupService->delete($backup, $request->user());
         } catch (Throwable $exception) {
@@ -159,23 +168,31 @@ class DatabaseBackupController extends Controller
                 throw new \RuntimeException('The application could not enter maintenance mode. The database was not changed.');
             }
             $maintenanceEnabled = true;
-            $backupService->restore($backup, $request->user());
+            $restoration = $backupService->restore($backup, $request->user());
         } catch (Throwable $exception) {
             Log::error('HRIS database restore request failed.', [
                 'backup_id' => $backup,
                 'exception' => $exception->getMessage(),
             ]);
 
-            return back()->with('error', 'Database restoration failed: '.$exception->getMessage());
+            return back()->with('error', 'Backup restoration failed: '.$exception->getMessage());
         } finally {
             if ($maintenanceEnabled) {
                 Artisan::call('up');
             }
         }
 
+        if (($restoration['backup']['version'] ?? null) === 1) {
+            return back()->with(
+                'warning',
+                'The database was restored from a legacy database-only backup. Uploaded files were not included and existing files were preserved.'
+            );
+        }
+
         return back()->with(
             'success',
-            'Database restored successfully. A pre-restore safety backup was also created.'
+            'Database and '.number_format((int) ($restoration['files_restored'] ?? 0))
+                .' uploaded file(s) restored. A pre-restore safety backup was also created; unrelated existing files were preserved.'
         );
     }
 }

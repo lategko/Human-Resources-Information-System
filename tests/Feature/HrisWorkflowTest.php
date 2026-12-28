@@ -691,6 +691,65 @@ class HrisWorkflowTest extends TestCase
         $this->assertStringContainsString('Monthly accrual report test.', $ledgerResponse->streamedContent());
     }
 
+    public function test_report_csv_escapes_formula_leading_employee_text(): void
+    {
+        $employee = Employee::where('employee_no', 'TEST-0001')->firstOrFail();
+        $employee->forceFill([
+            'first_name' => '=1+1',
+            'middle_name' => '+cmd',
+            'last_name' => '@SUM(A1:A2)',
+        ])->save();
+
+        $response = $this->actingAs(User::where('role', 'admin')->firstOrFail())
+            ->get(route('reports.csv', ['type' => 'employees']))
+            ->assertOk();
+        $csv = $response->streamedContent();
+
+        $this->assertStringContainsString("'=1+1", $csv);
+        $this->assertStringContainsString("'+cmd", $csv);
+        $this->assertStringContainsString("'@SUM(A1:A2)", $csv);
+    }
+
+    public function test_only_hrmo_can_export_sensitive_leave_credit_reports(): void
+    {
+        $employee = Employee::where('employee_no', 'TEST-0001')->firstOrFail();
+        $sensitiveType = LeaveType::where('code', 'VAWC')->firstOrFail();
+        LeaveApplication::create([
+            'employee_id' => $employee->id,
+            'leave_type_id' => $sensitiveType->id,
+            'status' => 'Pending Final Approval',
+            'office_snapshot' => $employee->department->name,
+            'last_name_snapshot' => $employee->last_name,
+            'first_name_snapshot' => $employee->first_name,
+            'policy_details' => ['justifiable_reason' => '=1+1'],
+            'working_days' => 1,
+            'start_date' => today(),
+            'end_date' => today(),
+        ]);
+
+        $adminResponse = $this->actingAs(User::where('role', 'admin')->firstOrFail())
+            ->get(route('reports.leave-credit.csv', ['report' => 'applications']))
+            ->assertOk();
+        $this->assertStringContainsString("'=1+1", $adminResponse->streamedContent());
+
+        foreach (['office_head', 'mayor', 'employee'] as $role) {
+            $user = User::where('role', $role)->firstOrFail();
+            $this->actingAs($user)
+                ->get(route('reports.leave-credit.csv', ['report' => 'applications']))
+                ->assertForbidden();
+            $this->actingAs($user)
+                ->get(route('reports.leave-credit.csv', ['report' => 'balances']))
+                ->assertForbidden();
+        }
+
+        $this->actingAs(User::where('role', 'office_head')->firstOrFail())
+            ->get(route('reports.csv', ['type' => 'leave']))
+            ->assertOk();
+        $this->actingAs(User::where('role', 'mayor')->firstOrFail())
+            ->get(route('reports.csv', ['type' => 'attendance']))
+            ->assertOk();
+    }
+
     public function test_distinct_mayor_can_review_only_authorized_leave_records_without_sensitive_details(): void
     {
         $mayor = User::where('role', 'mayor')->firstOrFail();

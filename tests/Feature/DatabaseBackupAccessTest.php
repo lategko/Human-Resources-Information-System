@@ -63,6 +63,7 @@ class DatabaseBackupAccessTest extends TestCase
         $this->assertSame(1, substr_count($response->getContent(), 'data-backup-restore-form'));
         $this->assertSame(2, substr_count($response->getContent(), 'data-restore-url='));
         $this->assertSame(1, substr_count($response->getContent(), 'Permanently delete the'));
+        $this->assertStringContainsString('data-confirm-password="true"', $response->getContent());
 
         $this->actingAs($admin)
             ->post(route('settings.system.backups.store'))
@@ -135,6 +136,14 @@ class DatabaseBackupAccessTest extends TestCase
 
         $this->actingAs($admin)
             ->delete(route('settings.system.backups.delete', $backupId))
+            ->assertSessionHasErrors('password');
+
+        $this->actingAs($admin)
+            ->delete(route('settings.system.backups.delete', $backupId), ['password' => 'wrong-password'])
+            ->assertSessionHasErrors('password');
+
+        $this->actingAs($admin)
+            ->delete(route('settings.system.backups.delete', $backupId), ['password' => 'TestAccount123!'])
             ->assertRedirect()
             ->assertSessionHas('success', 'The selected backup and its metadata were deleted.');
     }
@@ -183,6 +192,30 @@ class DatabaseBackupAccessTest extends TestCase
             'password' => 'TestAccount123!',
             'confirmation' => 'RESTORE',
         ])->assertRedirect()->assertSessionHas('success');
+    }
+
+    public function test_legacy_restore_warns_that_uploaded_files_are_not_included(): void
+    {
+        $admin = $this->makeUser('admin', 'backup-legacy-restore-admin');
+        $backupId = 'e7f2341a-ae19-4b6a-84c0-71f4a8f57120';
+        $backupService = Mockery::mock(DatabaseBackupService::class);
+        $backupService->shouldReceive('restore')
+            ->once()
+            ->with($backupId, Mockery::on(fn (User $actor) => $actor->is($admin)))
+            ->andReturn(['backup' => ['version' => 1]]);
+        $this->app->instance(DatabaseBackupService::class, $backupService);
+        Artisan::shouldReceive('call')->twice()->andReturn(0);
+
+        $this->actingAs($admin)
+            ->post(route('settings.system.backups.restore', $backupId), [
+                'password' => 'TestAccount123!',
+                'confirmation' => 'RESTORE',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas(
+                'warning',
+                'The database was restored from a legacy database-only backup. Uploaded files were not included and existing files were preserved.'
+            );
     }
 
     private function makeUser(string $role, string $prefix): User

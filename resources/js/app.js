@@ -132,6 +132,10 @@ const showHrisModal = async (options = {}, confirmation = false) => {
         showCancelButton: confirmation,
         confirmButtonText: options.confirmText ?? (confirmation ? typeInfo.confirmText : 'Close'),
         cancelButtonText: options.cancelText ?? 'Cancel',
+        input: options.input,
+        inputAttributes: options.inputAttributes,
+        inputPlaceholder: options.inputPlaceholder,
+        inputValidator: options.inputValidator,
         reverseButtons: confirmation,
         focusCancel: confirmation,
         allowOutsideClick: !confirmation,
@@ -141,7 +145,7 @@ const showHrisModal = async (options = {}, confirmation = false) => {
         color: isDarkTheme() ? '#e2e8f0' : '#1e293b',
     });
 
-    return result.isConfirmed;
+    return options.input ? result : result.isConfirmed;
 };
 
 const notificationModal = Swal.mixin({
@@ -289,6 +293,7 @@ document.addEventListener('submit', (event) => {
         let confirmText = confirmSource.dataset.confirmText
             || modalTypes[type]?.confirmText
             || 'Continue';
+        const requiresPassword = confirmSource.dataset.confirmPassword === 'true';
 
         if (statusChoice?.value === 'Approved') {
             title = 'Approve Attendance Exception?';
@@ -315,9 +320,29 @@ document.addEventListener('submit', (event) => {
             message,
             confirmText,
             cancelText: confirmSource.dataset.cancelText || 'Cancel',
+            ...(requiresPassword ? {
+                input: 'password',
+                inputAttributes: { autocomplete: 'current-password' },
+                inputPlaceholder: 'Current administrator password',
+                inputValidator: (value) => value ? undefined : 'Enter your current administrator password.',
+            } : {}),
         }).then((confirmed) => {
             delete form.dataset.hrisConfirmPending;
-            if (!confirmed) return;
+            const isConfirmed = requiresPassword ? confirmed.isConfirmed : confirmed;
+            if (!isConfirmed) return;
+
+            if (requiresPassword) {
+                const passwordField = form.querySelector('input[name="password"]');
+                if (!(passwordField instanceof HTMLInputElement) || typeof confirmed.value !== 'string') {
+                    window.hrisNotify(
+                        'error',
+                        'Backup deletion could not be confirmed',
+                        'The password confirmation was unavailable. The backup was not deleted.'
+                    );
+                    return;
+                }
+                passwordField.value = confirmed.value;
+            }
 
             form.dataset.hrisConfirmed = 'true';
             if (submitter) form.requestSubmit(submitter);

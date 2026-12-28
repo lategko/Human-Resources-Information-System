@@ -18,13 +18,18 @@ use Throwable;
 
 class DatabaseBackupService
 {
-    private const FORMAT_VERSION = 1;
+    private const FORMAT_VERSION = 2;
+
+    private const LEGACY_FORMAT_VERSION = 1;
 
     private const FILE_MAGIC = 'CHRISBK1';
 
     private const CHUNK_SIZE = 65536;
 
-    public function __construct(private readonly AuditLogger $auditLogger) {}
+    public function __construct(
+        private readonly AuditLogger $auditLogger,
+        private readonly BackupFileArchiveService $fileArchiveService
+    ) {}
 
     public function history(): array
     {
@@ -42,6 +47,11 @@ class DatabaseBackupService
                 if (! is_file($backupPath) || filesize($backupPath) !== (int) $manifest['size_bytes']) {
                     $manifest['error'] = 'Encrypted backup file is missing or has an invalid size.';
                 }
+                $manifest['file_backup_status'] = ($manifest['version'] ?? null) === self::LEGACY_FORMAT_VERSION
+                    ? 'database_only_legacy'
+                    : 'complete';
+                $manifest['file_count'] = (int) ($manifest['file_count'] ?? 0);
+                $manifest['file_size_bytes'] = (int) ($manifest['file_size_bytes'] ?? 0);
                 $manifest['verification_current'] = ! isset($manifest['error'])
                     && ! empty($manifest['verified_at'])
                     && Carbon::parse($manifest['verified_at'])->greaterThan(now('Asia/Manila')->subMinutes(15));
@@ -156,20 +166,10 @@ class DatabaseBackupService
                 $this->assertManagedBackupFile($backupPath);
             }
 
-            $this->auditLogger->record('database_backup.deleted', null, [
-                'backup_id' => $id,
-                'source' => $manifest['source'],
-                'size_bytes' => $manifest['size_bytes'],
+            $this->removeBackupArtifacts($manifest, $actor, [
                 'deleted_by' => $actor->id,
                 'deletion_type' => 'individual',
             ]);
-
-            if (file_exists($backupPath) && ! unlink($backupPath)) {
-                throw new RuntimeException('The selected encrypted backup could not be removed.');
-            }
-            if (! unlink($manifestPath)) {
-                throw new RuntimeException('The backup file was removed, but its metadata could not be removed. Retry deletion to clean up the remaining entry.');
-            }
         });
     }
 
@@ -312,16 +312,11 @@ class DatabaseBackupService
                 $this->assertManagedBackupFile($backupPath);
                 $this->assertManagedBackupFile($manifestPath);
 
-                $this->auditLogger->record('database_backup.deleted', null, [
-                    'backup_id' => $manifest['id'],
-                    'source' => $manifest['source'],
+                $this->removeBackupArtifacts($manifest, $actor, [
                     'retention_days' => $retentionDays,
                     'deleted_by' => $actor->id,
+                    'deletion_type' => 'retention',
                 ]);
-
-                if (! unlink($backupPath) || ! unlink($manifestPath)) {
-                    throw new RuntimeException('An expired backup could not be completely removed. Review the backup directory before retrying.');
-                }
 
                 $deleted[] = $manifest['id'];
             }
@@ -333,32 +328,61 @@ class DatabaseBackupService
     private function restoreUnlocked(string $id, User $actor): array
     {
         $restoreSql = $this->temporaryPath('restore-');
+        $filesStageDirectory = $this->temporaryDirectory('restore-files-');
         $safetySql = null;
         $safetyBackup = null;
+        $fileChanges = [];
 
         try {
-            $manifest = $this->decryptToSql($id, $restoreSql);
+            $manifest = $this->decryptToSql($id, $restoreSql, $filesStageDirectory);
             $safetyBackup = $this->createUnlocked('pre_restore', $actor);
 
             try {
                 DB::purge();
                 $this->importSql($restoreSql);
+                $filesRestored = $this->fileArchiveService->restoreStagedFiles(
+                    $filesStageDirectory,
+                    $this->directory(),
+                    $fileChanges
+                );
+                $this->auditLogger->record('database_backup.restored', null, [
+                    'backup_id' => $id,
+                    'safety_backup_id' => $safetyBackup['id'],
+                    'sha256' => $manifest['plaintext_sha256'],
+                    'file_count' => $manifest['file_count'] ?? 0,
+                    'files_restored' => $filesRestored,
+                ]);
             } catch (Throwable $restoreFailure) {
+                $rollbackFailures = [];
+                try {
+                    $this->fileArchiveService->rollbackRestoredFiles($fileChanges);
+                } catch (Throwable $fileRollbackFailure) {
+                    $rollbackFailures[] = $fileRollbackFailure;
+                }
+
                 try {
                     $safetySql = $this->temporaryPath('rollback-');
                     $this->decryptToSql($safetyBackup['id'], $safetySql);
                     DB::purge();
                     $this->importSql($safetySql);
-                } catch (Throwable $rollbackFailure) {
-                    Log::critical('Database restore and its automatic rollback both failed.', [
+                } catch (Throwable $databaseRollbackFailure) {
+                    $rollbackFailures[] = $databaseRollbackFailure;
+                }
+
+                if ($rollbackFailures !== []) {
+                    $rollbackFailure = $rollbackFailures[0];
+                    Log::critical('Database/file restore and automatic rollback both failed.', [
                         'backup_id' => $id,
                         'safety_backup_id' => $safetyBackup['id'],
                         'restore_error' => $restoreFailure->getMessage(),
-                        'rollback_error' => $rollbackFailure->getMessage(),
+                        'rollback_errors' => array_map(
+                            fn (Throwable $failure): string => $failure->getMessage(),
+                            $rollbackFailures
+                        ),
                     ]);
 
                     throw new RuntimeException(
-                        'Restore and automatic rollback both failed. Stop application use and initiate immediate database recovery.',
+                        'Restore and automatic recovery both failed. Stop application use and initiate immediate HRIS recovery.',
                         0,
                         $rollbackFailure
                     );
@@ -370,27 +394,106 @@ class DatabaseBackupService
                 ]);
 
                 throw new RuntimeException(
-                    'Restore failed. The database was recovered from a new safety backup.',
+                    'Restore failed. The database was recovered from a new safety backup and file changes were rolled back.',
                     0,
                     $restoreFailure
                 );
             }
 
-            $this->auditLogger->record('database_backup.restored', null, [
-                'backup_id' => $id,
-                'safety_backup_id' => $safetyBackup['id'],
-                'sha256' => $manifest['plaintext_sha256'],
-            ]);
+            $this->fileArchiveService->finalizeRestoredFiles($fileChanges);
 
             return [
                 'backup' => $manifest,
                 'safety_backup' => $safetyBackup,
+                'files_restored' => $filesRestored,
             ];
         } finally {
             $this->removeTemporaryFile($restoreSql);
             if ($safetySql) {
                 $this->removeTemporaryFile($safetySql);
             }
+            $this->removeTemporaryDirectory($filesStageDirectory);
+        }
+    }
+
+    private function removeBackupArtifacts(array $manifest, User $actor, array $context): void
+    {
+        $id = $manifest['id'];
+        $backupPath = $this->backupPath($id);
+        $manifestPath = $this->manifestPath($id);
+        $backupWasPresent = file_exists($backupPath);
+        $metadata = [
+            'backup_id' => $id,
+            'source' => $manifest['source'],
+            'size_bytes' => $manifest['size_bytes'],
+            ...$context,
+        ];
+
+        $this->auditLogger->record('database_backup.deletion_started', null, $metadata);
+        $backupFileRemoved = false;
+
+        try {
+            if ($backupWasPresent) {
+                if (! is_file($backupPath) || is_link($backupPath)) {
+                    throw new RuntimeException('The selected encrypted backup is no longer a regular file.');
+                }
+                if (! unlink($backupPath)) {
+                    throw new RuntimeException('The selected encrypted backup could not be removed.');
+                }
+                $backupFileRemoved = true;
+            }
+            if (! is_file($manifestPath) || is_link($manifestPath)) {
+                throw new RuntimeException(
+                    $backupFileRemoved
+                        ? 'The backup file was removed, but its metadata could not be removed. Retry deletion to clean up the remaining entry.'
+                        : 'The backup metadata could not be removed.'
+                );
+            }
+            if (! unlink($manifestPath)) {
+                throw new RuntimeException(
+                    $backupFileRemoved
+                        ? 'The backup file was removed, but its metadata could not be removed. Retry deletion to clean up the remaining entry.'
+                        : 'The backup metadata could not be removed.'
+                );
+            }
+        } catch (Throwable $exception) {
+            try {
+                $this->auditLogger->record('database_backup.deletion_failed', null, [
+                    ...$metadata,
+                    'backup_file_was_present' => $backupWasPresent,
+                    'backup_file_removed' => $backupFileRemoved,
+                    'metadata_removed' => false,
+                    'failure' => mb_substr($exception->getMessage(), 0, 500),
+                ]);
+            } catch (Throwable $auditFailure) {
+                Log::critical('Backup deletion failed and its failure audit event could not be recorded.', [
+                    'backup_id' => $id,
+                    'deletion_error' => $exception->getMessage(),
+                    'audit_error' => $auditFailure->getMessage(),
+                ]);
+            }
+
+            throw $exception;
+        }
+
+        try {
+            $this->auditLogger->record('database_backup.deleted', null, [
+                ...$metadata,
+                'backup_file_was_present' => $backupWasPresent,
+                'backup_file_removed' => $backupFileRemoved,
+                'metadata_removed' => true,
+            ]);
+        } catch (Throwable $auditFailure) {
+            Log::critical('Backup artifacts were removed but the completion audit event could not be recorded.', [
+                'backup_id' => $id,
+                'audit_error' => $auditFailure->getMessage(),
+            ]);
+
+            throw new RuntimeException(
+                'The backup was deleted, but its completion audit event could not be recorded. Review the audit logs.',
+                0,
+                $auditFailure
+            );
         }
     }
 
@@ -399,6 +502,7 @@ class DatabaseBackupService
         $id = (string) Str::uuid();
         $sqlPath = $this->temporaryPath('dump-');
         $gzipPath = $this->temporaryPath('compressed-');
+        $bundlePath = $this->temporaryPath('bundle-');
         $encryptedPath = $this->temporaryPath('encrypted-');
         $optionPath = null;
         $finalBackupPath = $this->backupPath($id);
@@ -410,8 +514,20 @@ class DatabaseBackupService
             $optionPath = $this->createClientOptionsFile($connection);
             $this->dumpDatabase($connection, $database, $optionPath, $sqlPath);
             $plaintextHash = $this->compressSql($sqlPath, $gzipPath);
-            $this->encryptCompressedFile($gzipPath, $encryptedPath);
-            $this->verifyEncryptedBackupFile($encryptedPath, $gzipPath);
+            $bundle = $this->fileArchiveService->createBundle($gzipPath, $bundlePath, $this->directory());
+            $this->encryptPayload($bundlePath, $encryptedPath);
+            $this->verifyEncryptedBackupFile($encryptedPath, $bundlePath);
+
+            $encryptedSize = filesize($encryptedPath);
+            $encryptedHash = hash_file('sha256', $encryptedPath);
+            $sqlSize = filesize($sqlPath);
+            if (! is_int($encryptedSize)
+                || ! is_string($encryptedHash)
+                || ! is_int($sqlSize)
+                || $encryptedSize < 1
+                || $sqlSize < 1) {
+                throw new RuntimeException('The verified database and uploaded-file backup could not be measured.');
+            }
 
             $manifest = [
                 'id' => $id,
@@ -422,10 +538,17 @@ class DatabaseBackupService
                 'created_by' => $actor?->id,
                 'database' => $database,
                 'filename' => $id.'.hrisbak',
-                'size_bytes' => filesize($encryptedPath),
-                'plaintext_size_bytes' => filesize($sqlPath),
-                'ciphertext_sha256' => hash_file('sha256', $encryptedPath),
+                'size_bytes' => $encryptedSize,
+                'plaintext_size_bytes' => $sqlSize,
+                'ciphertext_sha256' => $encryptedHash,
                 'plaintext_sha256' => $plaintextHash,
+                'bundle_size_bytes' => $bundle['bundle_size_bytes'],
+                'bundle_sha256' => $bundle['bundle_sha256'],
+                'database_gzip_size_bytes' => $bundle['database_gzip_size_bytes'],
+                'database_gzip_sha256' => $bundle['database_gzip_sha256'],
+                'file_count' => $bundle['file_count'],
+                'file_size_bytes' => $bundle['file_size_bytes'],
+                'file_manifest_sha256' => $bundle['file_manifest_sha256'],
             ];
 
             if (! rename($encryptedPath, $finalBackupPath)) {
@@ -453,6 +576,7 @@ class DatabaseBackupService
         } finally {
             $this->removeTemporaryFile($sqlPath);
             $this->removeTemporaryFile($gzipPath);
+            $this->removeTemporaryFile($bundlePath);
             $this->removeTemporaryFile($encryptedPath);
             if ($optionPath) {
                 $this->removeTemporaryFile($optionPath);
@@ -460,7 +584,7 @@ class DatabaseBackupService
         }
     }
 
-    private function decryptToSql(string $id, string $sqlPath): array
+    private function decryptToSql(string $id, string $sqlPath, ?string $filesStageRoot = null): array
     {
         $manifest = $this->readManifest($id);
         [, $activeDatabase] = $this->mysqlConnection();
@@ -476,9 +600,42 @@ class DatabaseBackupService
             throw new RuntimeException('The backup file failed its integrity check.');
         }
 
-        $gzipPath = $this->temporaryPath('verified-');
+        $payloadPath = $this->temporaryPath('verified-payload-');
+        $gzipPath = null;
         try {
-            $this->decryptFileToCompressed($encryptedPath, $gzipPath);
+            $this->decryptPayload($encryptedPath, $payloadPath);
+            if (($manifest['version'] ?? null) === self::LEGACY_FORMAT_VERSION) {
+                $gzipPath = $payloadPath;
+            } else {
+                $bundleSize = filesize($payloadPath);
+                $bundleHash = hash_file('sha256', $payloadPath);
+                if (! is_int($bundleSize)
+                    || ! is_string($bundleHash)
+                    || $bundleSize !== (int) $manifest['bundle_size_bytes']
+                    || ! hash_equals($manifest['bundle_sha256'], $bundleHash)) {
+                    throw new RuntimeException('The encrypted database and uploaded-file bundle failed its integrity check.');
+                }
+
+                $gzipPath = $this->temporaryPath('database-gzip-');
+                $bundle = $this->fileArchiveService->inspectBundle(
+                    $payloadPath,
+                    $gzipPath,
+                    $filesStageRoot,
+                    $this->directory()
+                );
+                foreach ([
+                    'file_count',
+                    'file_size_bytes',
+                    'file_manifest_sha256',
+                    'database_gzip_size_bytes',
+                    'database_gzip_sha256',
+                ] as $field) {
+                    if ($bundle[$field] !== $manifest[$field]) {
+                        throw new RuntimeException('The complete backup manifest does not match its encrypted contents.');
+                    }
+                }
+            }
+
             $plaintextHash = $this->decompressAndHash($gzipPath, $sqlPath);
             if (! hash_equals($manifest['plaintext_sha256'], $plaintextHash)
                 || filesize($sqlPath) !== (int) $manifest['plaintext_size_bytes']) {
@@ -487,7 +644,10 @@ class DatabaseBackupService
 
             return $manifest;
         } finally {
-            $this->removeTemporaryFile($gzipPath);
+            $this->removeTemporaryFile($payloadPath);
+            if (is_string($gzipPath) && $gzipPath !== $payloadPath) {
+                $this->removeTemporaryFile($gzipPath);
+            }
         }
     }
 
@@ -753,9 +913,21 @@ class DatabaseBackupService
             'stderr' => $stderr,
         ]);
 
-        if (preg_match('/\b(?:2004|10060|10106)\b/', $stderr) === 1) {
+        if (preg_match('/\b10106\b/', $stderr) === 1) {
             throw new RuntimeException(
-                "The MySQL {$operation} client could not open a TCP/IP connection to {$host}:{$port}. Confirm MariaDB is listening on the same host and port used by Laravel. Client detail: {$stderr}"
+                "The Windows Winsock provider failed to initialize (WSAEPROVIDERFAILEDINIT, 10106) while the MySQL {$operation} client was connecting to {$host}:{$port}. This does not establish that MariaDB is stopped; inspect the Windows socket provider configuration and child-process environment. Client detail: {$stderr}"
+            );
+        }
+
+        if (preg_match('/\b2004\b/', $stderr) === 1) {
+            throw new RuntimeException(
+                "The MySQL {$operation} client could not create a TCP/IP socket for {$host}:{$port}. Check Windows socket initialization and the client process environment. Client detail: {$stderr}"
+            );
+        }
+
+        if (preg_match('/\b10060\b/', $stderr) === 1) {
+            throw new RuntimeException(
+                "The MySQL {$operation} client timed out connecting to {$host}:{$port}. Check the MariaDB listener and network filtering. Client detail: {$stderr}"
             );
         }
 
@@ -766,13 +938,13 @@ class DatabaseBackupService
         );
     }
 
-    private function verifyEncryptedBackupFile(string $encryptedPath, string $originalCompressedPath): void
+    private function verifyEncryptedBackupFile(string $encryptedPath, string $originalPayloadPath): void
     {
         $verifiedCompressedPath = $this->temporaryPath('cipher-check-');
 
         try {
-            $this->decryptFileToCompressed($encryptedPath, $verifiedCompressedPath);
-            $originalHash = hash_file('sha256', $originalCompressedPath);
+            $this->decryptPayload($encryptedPath, $verifiedCompressedPath);
+            $originalHash = hash_file('sha256', $originalPayloadPath);
             $verifiedHash = hash_file('sha256', $verifiedCompressedPath);
             if (! is_string($originalHash)
                 || ! is_string($verifiedHash)
@@ -835,9 +1007,9 @@ class DatabaseBackupService
         return hash_final($hash);
     }
 
-    private function encryptCompressedFile(string $gzipPath, string $encryptedPath): void
+    private function encryptPayload(string $payloadPath, string $encryptedPath): void
     {
-        $input = fopen($gzipPath, 'rb');
+        $input = fopen($payloadPath, 'rb');
         $output = fopen($encryptedPath, 'wb');
         if ($input === false || $output === false) {
             if (is_resource($input)) {
@@ -846,7 +1018,7 @@ class DatabaseBackupService
             if (is_resource($output)) {
                 fclose($output);
             }
-            throw new RuntimeException('The compressed SQL dump could not be encrypted.');
+            throw new RuntimeException('The complete backup payload could not be encrypted.');
         }
 
         try {
@@ -855,11 +1027,11 @@ class DatabaseBackupService
             while (! feof($input)) {
                 $chunk = fread($input, self::CHUNK_SIZE);
                 if ($chunk === false) {
-                    throw new RuntimeException('The compressed SQL dump could not be read for encryption.');
+                    throw new RuntimeException('The complete backup payload could not be read for encryption.');
                 }
                 if ($chunk === '') {
                     if (! feof($input)) {
-                        throw new RuntimeException('The compressed backup stream stopped unexpectedly.');
+                        throw new RuntimeException('The complete backup payload stopped unexpectedly.');
                     }
                     break;
                 }
@@ -869,7 +1041,7 @@ class DatabaseBackupService
                 $index++;
             }
             if ($index === 0) {
-                throw new RuntimeException('The compressed SQL dump is empty.');
+                throw new RuntimeException('The complete backup payload is empty.');
             }
             $this->writeAll($output, pack('N', 0));
         } finally {
@@ -878,10 +1050,10 @@ class DatabaseBackupService
         }
     }
 
-    private function decryptFileToCompressed(string $encryptedPath, string $gzipPath): void
+    private function decryptPayload(string $encryptedPath, string $payloadPath): void
     {
         $input = fopen($encryptedPath, 'rb');
-        $output = fopen($gzipPath, 'wb');
+        $output = fopen($payloadPath, 'wb');
         if ($input === false || $output === false) {
             if (is_resource($input)) {
                 fclose($input);
@@ -889,7 +1061,7 @@ class DatabaseBackupService
             if (is_resource($output)) {
                 fclose($output);
             }
-            throw new RuntimeException('The encrypted backup could not be opened for verification.');
+            throw new RuntimeException('The encrypted backup payload could not be opened.');
         }
 
         try {
@@ -999,10 +1171,24 @@ class DatabaseBackupService
         $manifest = json_decode(Crypt::decryptString($encrypted), true, flags: JSON_THROW_ON_ERROR);
         if (! is_array($manifest)
             || ($manifest['id'] ?? null) !== $id
-            || ($manifest['version'] ?? null) !== self::FORMAT_VERSION
+            || ! in_array($manifest['version'] ?? null, [self::LEGACY_FORMAT_VERSION, self::FORMAT_VERSION], true)
             || ($manifest['filename'] ?? null) !== $id.'.hrisbak'
             || ! isset($manifest['created_at'], $manifest['size_bytes'], $manifest['ciphertext_sha256'], $manifest['plaintext_sha256'])) {
             throw new RuntimeException('The requested backup metadata is invalid.');
+        }
+
+        if (($manifest['version'] ?? null) === self::FORMAT_VERSION) {
+            foreach (['bundle_size_bytes', 'database_gzip_size_bytes', 'file_count', 'file_size_bytes'] as $field) {
+                if (! is_int($manifest[$field] ?? null) || $manifest[$field] < 0) {
+                    throw new RuntimeException('The complete backup metadata is invalid.');
+                }
+            }
+            foreach (['bundle_sha256', 'database_gzip_sha256', 'file_manifest_sha256'] as $field) {
+                if (! is_string($manifest[$field] ?? null)
+                    || preg_match('/\A[a-f0-9]{64}\z/', $manifest[$field]) !== 1) {
+                    throw new RuntimeException('The complete backup metadata is invalid.');
+                }
+            }
         }
 
         return $manifest;
@@ -1200,6 +1386,63 @@ class DatabaseBackupService
         }
 
         return $path;
+    }
+
+    private function temporaryDirectory(string $prefix): string
+    {
+        $path = $this->temporaryPath($prefix);
+        if (! unlink($path) || ! mkdir($path, 0700)) {
+            $this->removeTemporaryFile($path);
+            throw new RuntimeException('A protected restore staging directory could not be created.');
+        }
+        if (DIRECTORY_SEPARATOR !== '\\' && ! chmod($path, 0700)) {
+            $this->removeTemporaryDirectory($path);
+            throw new RuntimeException('The protected restore staging directory permissions could not be restricted.');
+        }
+
+        return $path;
+    }
+
+    private function removeTemporaryDirectory(string $path): void
+    {
+        if (! is_dir($path) || is_link($path)) {
+            return;
+        }
+
+        $root = realpath($this->directory());
+        $resolvedPath = realpath($path);
+        if (! is_string($root)
+            || ! is_string($resolvedPath)
+            || ! str_starts_with(
+                strtolower($resolvedPath.DIRECTORY_SEPARATOR),
+                strtolower($root.DIRECTORY_SEPARATOR)
+            )) {
+            throw new RuntimeException('A restore staging directory is outside protected backup storage.');
+        }
+
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($resolvedPath, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($iterator as $item) {
+            $itemPath = $item->getPathname();
+            if ($item->isLink() || $item->isFile()) {
+                if (! unlink($itemPath)) {
+                    Log::warning('A temporary restore file could not be removed.', [
+                        'path_hash' => hash('sha256', $itemPath),
+                    ]);
+                }
+            } elseif ($item->isDir() && ! rmdir($itemPath)) {
+                Log::warning('A temporary restore directory could not be removed.', [
+                    'path_hash' => hash('sha256', $itemPath),
+                ]);
+            }
+        }
+        if (! rmdir($resolvedPath)) {
+            Log::warning('A temporary restore staging directory could not be removed.', [
+                'path_hash' => hash('sha256', $resolvedPath),
+            ]);
+        }
     }
 
     private function backupPath(string $id): string

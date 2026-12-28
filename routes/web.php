@@ -115,7 +115,9 @@ Route::middleware(['auth', 'active', 'account.setup'])->group(function () {
     Route::patch('/attendance/schedules/{workSchedule}/end', [AttendanceController::class, 'endSchedule'])->middleware('role:admin')->name('attendance.schedules.end');
     Route::middleware('role:admin,office_head,mayor')->group(function () {
         Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
-        Route::get('/reports/leave-credits/{report}/csv', [ReportController::class, 'exportLeaveCredits'])->name('reports.leave-credit.csv');
+        Route::get('/reports/leave-credits/{report}/csv', [ReportController::class, 'exportLeaveCredits'])
+            ->middleware('role:admin')
+            ->name('reports.leave-credit.csv');
         Route::get('/reports/{type}/csv', [ReportController::class, 'export'])->name('reports.csv');
     });
 

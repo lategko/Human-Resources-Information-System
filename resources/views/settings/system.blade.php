@@ -175,9 +175,9 @@
         <section class="backup-manual-card">
             <div>
                 <h3>Create a manual backup</h3>
-                <p>This creates a private, encrypted copy of the current HRIS database.</p>
+                <p>This creates a private, encrypted copy of the current HRIS database and uploaded files.</p>
             </div>
-            <form method="POST" action="{{ route('settings.system.backups.store') }}" data-confirm-type="form" data-confirm-title="Create Backup Now?" data-confirm-message="This will create an encrypted backup of the current HRIS database. You can use this backup to restore your records if necessary." data-confirm-text="Create Backup">
+            <form method="POST" action="{{ route('settings.system.backups.store') }}" data-confirm-type="form" data-confirm-title="Create Backup Now?" data-confirm-message="This will create an encrypted backup of the current HRIS database and uploaded files. You can use this backup to restore your records and files if necessary." data-confirm-text="Create Backup">
                 @csrf
                 <button class="button button-primary" type="submit" data-loading-text="Creating backup…">CREATE BACKUP NOW</button>
             </form>
@@ -193,7 +193,7 @@
             <div class="table-wrap">
                 <table>
                     <thead>
-                        <tr><th>BACKUP DATE &amp; TIME</th><th>TYPE</th><th>FILE SIZE</th><th>ENCRYPTION</th><th>INTEGRITY</th><th>ACTIONS</th></tr>
+                        <tr><th>BACKUP DATE &amp; TIME</th><th>TYPE</th><th>FILE SIZE</th><th>FILE CONTENTS</th><th>ENCRYPTION</th><th>INTEGRITY</th><th>ACTIONS</th></tr>
                     </thead>
                     <tbody>
                         @forelse($databaseBackups as $backup)
@@ -215,6 +215,16 @@
                                 <td>{{ $backupDateLabel }}</td>
                                 <td>{{ $backupType }}</td>
                                 <td>{{ $backupSizeLabel === 'Unavailable' ? '—' : $backupSizeLabel }}</td>
+                                <td>
+                                    @if(($backup['version'] ?? null) === 1)
+                                        <span class="backup-status is-warning">Database only (legacy)</span>
+                                    @elseif(!isset($backup['error']))
+                                        <span class="backup-status is-success">{{ number_format((int) ($backup['file_count'] ?? 0)) }} uploaded file(s)</span>
+                                        <small class="backup-cell-detail">{{ number_format((int) ($backup['file_size_bytes'] ?? 0) / 1048576, 2) }} MB</small>
+                                    @else
+                                        <span class="backup-status is-muted">Unavailable</span>
+                                    @endif
+                                </td>
                                 <td><span class="backup-status {{ isset($backup['error']) ? 'is-danger' : 'is-success' }}">{{ isset($backup['error']) ? 'Unavailable' : 'Encrypted' }}</span></td>
                                 <td>
                                     @if(isset($backup['error']))
@@ -252,11 +262,13 @@
                                     @if(!empty($backup['deletable']))
                                         <form method="POST" action="{{ route('settings.system.backups.delete', $backup['id']) }}"
                                             data-confirm-type="delete"
+                                            data-confirm-password="true"
                                             data-confirm-title="Delete this backup?"
                                             data-confirm-message="Permanently delete the {{ $backupType }} backup created on {{ $backupDateLabel }} ({{ $backupSizeLabel }}). This does not affect the active HRIS database and cannot be undone."
                                             data-confirm-text="Delete Backup">
                                             @csrf
                                             @method('DELETE')
+                                            <input type="hidden" name="password" value="">
                                             <button class="button button-outline button-small" type="submit" data-loading-text="Deleting…">Delete Backup</button>
                                         </form>
                                     @elseif(!empty($backup['deletion_protection']))
@@ -265,7 +277,7 @@
                                 </td>
                             </tr>
                         @empty
-                            <tr><td colspan="6" class="empty-note">No backups are available yet. Create a manual backup or verify that the scheduler is running.</td></tr>
+                            <tr><td colspan="7" class="empty-note">No backups are available yet. Create a manual backup or verify that the scheduler is running.</td></tr>
                         @endforelse
                     </tbody>
                 </table>
@@ -276,7 +288,7 @@
             <div class="backup-restore-dialog-heading">
                 <div>
                     <h3 id="backup-restore-title">Restore database backup</h3>
-                    <p>Restoring replaces the records in the active HRIS database.</p>
+                    <p>Restoring replaces records in the active HRIS database and restores files included in a complete backup. Unrelated existing files are preserved; legacy backups contain database records only.</p>
                 </div>
                 <button class="backup-dialog-close" type="button" aria-label="Close restore dialog" data-backup-restore-close>&times;</button>
             </div>

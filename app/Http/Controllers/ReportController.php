@@ -50,31 +50,31 @@ class ReportController extends Controller
         return Response::streamDownload(function () use ($request, $type, $from, $to) {
             $output = fopen('php://output', 'wb');
             fwrite($output, "\xEF\xBB\xBF");
-            fputcsv($output, ['Municipality of Camalaniugan']);
-            fputcsv($output, ['Human Resource Management Office', 'Province of Cagayan, Philippines']);
-            fputcsv($output, [ucfirst($type).' report']);
-            fputcsv($output, ['Reporting period', $from, 'through', $to]);
-            fputcsv($output, ['Generated', now()->format('Y-m-d H:i:s')]);
-            fputcsv($output, []);
+            $this->writeCsvRow($output, ['Municipality of Camalaniugan']);
+            $this->writeCsvRow($output, ['Human Resource Management Office', 'Province of Cagayan, Philippines']);
+            $this->writeCsvRow($output, [ucfirst($type).' report']);
+            $this->writeCsvRow($output, ['Reporting period', $from, 'through', $to]);
+            $this->writeCsvRow($output, ['Generated', now()->format('Y-m-d H:i:s')]);
+            $this->writeCsvRow($output, []);
             if ($type === 'employees') {
-                fputcsv($output, ['Employee ID', 'Last name', 'First name', 'Middle name', 'Department', 'Position', 'Employment status', 'Date hired']);
+                $this->writeCsvRow($output, ['Employee ID', 'Last name', 'First name', 'Middle name', 'Department', 'Position', 'Employment status', 'Date hired']);
                 $this->employeeQuery($request)->with(['department', 'position'])->orderBy('last_name')->chunk(200, function ($employees) use ($output) {
                     foreach ($employees as $employee) {
-                        fputcsv($output, [$employee->employee_no, $employee->last_name, $employee->first_name, $employee->middle_name, $employee->department?->name ?? 'Department not assigned', $employee->position?->title, $employee->employment_status, $employee->date_hired?->format('Y-m-d')]);
+                        $this->writeCsvRow($output, [$employee->employee_no, $employee->last_name, $employee->first_name, $employee->middle_name, $employee->department?->name ?? 'Department not assigned', $employee->position?->title, $employee->employment_status, $employee->date_hired?->format('Y-m-d')]);
                     }
                 });
             } elseif ($type === 'attendance') {
-                fputcsv($output, ['Employee ID', 'Employee name', 'Department', 'Date', 'Time in', 'Time out', 'Net hours', 'Late minutes', 'Undertime minutes', 'Unapproved extra minutes', 'Calendar classification', 'Attendance status', 'Calculation warning']);
+                $this->writeCsvRow($output, ['Employee ID', 'Employee name', 'Department', 'Date', 'Time in', 'Time out', 'Net hours', 'Late minutes', 'Undertime minutes', 'Unapproved extra minutes', 'Calendar classification', 'Attendance status', 'Calculation warning']);
                 $this->attendanceQuery($request, $from, $to)->with('employee.department')->orderBy('work_date')->chunk(200, function ($records) use ($output) {
                     foreach ($records as $record) {
-                        fputcsv($output, [$record->employee->employee_no, $record->employee->full_name, $record->employee->department?->name ?? 'Department not assigned', $record->work_date->format('Y-m-d'), $record->time_in, $record->time_out, $record->total_working_hours, $record->late_minutes, $record->undertime_minutes, $record->unapproved_extra_minutes, $record->calendar_classification, $record->display_status, $record->calculation_warning]);
+                        $this->writeCsvRow($output, [$record->employee->employee_no, $record->employee->full_name, $record->employee->department?->name ?? 'Department not assigned', $record->work_date->format('Y-m-d'), $record->time_in, $record->time_out, $record->total_working_hours, $record->late_minutes, $record->undertime_minutes, $record->unapproved_extra_minutes, $record->calendar_classification, $record->display_status, $record->calculation_warning]);
                     }
                 });
             } else {
-                fputcsv($output, ['Application ID', 'Employee ID', 'Employee name', 'Department', 'Leave type', 'Start date', 'End date', 'Working days', 'Status', 'Filed date']);
+                $this->writeCsvRow($output, ['Application ID', 'Employee ID', 'Employee name', 'Department', 'Leave type', 'Start date', 'End date', 'Working days', 'Status', 'Filed date']);
                 $this->leaveQuery($request, $from, $to)->with(['employee.department', 'leaveType'])->orderBy('created_at')->chunk(200, function ($applications) use ($output) {
                     foreach ($applications as $application) {
-                        fputcsv($output, [$application->id, $application->employee->employee_no, $application->employee->full_name, $application->employee->department?->name ?? 'Department not assigned', $application->leaveType->name, $application->start_date?->format('Y-m-d'), $application->end_date?->format('Y-m-d'), $application->verified_working_days ?? $application->working_days, $application->status, $application->filed_at?->format('Y-m-d')]);
+                        $this->writeCsvRow($output, [$application->id, $application->employee->employee_no, $application->employee->full_name, $application->employee->department?->name ?? 'Department not assigned', $application->leaveType->name, $application->start_date?->format('Y-m-d'), $application->end_date?->format('Y-m-d'), $application->verified_working_days ?? $application->working_days, $application->status, $application->filed_at?->format('Y-m-d')]);
                     }
                 });
             }
@@ -84,6 +84,8 @@ class ReportController extends Controller
 
     public function exportLeaveCredits(Request $request, string $report)
     {
+        abort_unless($request->user()->canManageHr(), 403);
+
         $allowed = ['balances', 'ledger', 'accrual', 'applications', 'categories', 'special', 'wellness', 'terminal', 'monetization', 'utilization'];
         abort_unless(in_array($report, $allowed, true), 404);
         [$from, $to] = $this->range($request);
@@ -92,22 +94,22 @@ class ReportController extends Controller
         return Response::streamDownload(function () use ($request, $report, $from, $to): void {
             $output = fopen('php://output', 'wb');
             fwrite($output, "\xEF\xBB\xBF");
-            fputcsv($output, ['Municipality of Camalaniugan']);
-            fputcsv($output, ['Human Resource Management Office']);
-            fputcsv($output, [ucfirst(str_replace('-', ' ', $report)).' report']);
-            fputcsv($output, ['Period', $from, 'through', $to]);
-            fputcsv($output, ['Generated', now()->format('Y-m-d H:i:s')]);
-            fputcsv($output, []);
+            $this->writeCsvRow($output, ['Municipality of Camalaniugan']);
+            $this->writeCsvRow($output, ['Human Resource Management Office']);
+            $this->writeCsvRow($output, [ucfirst(str_replace('-', ' ', $report)).' report']);
+            $this->writeCsvRow($output, ['Period', $from, 'through', $to]);
+            $this->writeCsvRow($output, ['Generated', now()->format('Y-m-d H:i:s')]);
+            $this->writeCsvRow($output, []);
 
             if ($report === 'balances' || $report === 'terminal') {
-                fputcsv($output, ['Employee ID', 'Employee name', 'Department', 'Employment status', 'Leave category', 'Beginning balance', 'Earned', 'Used', 'Adjustments', 'Available']);
+                $this->writeCsvRow($output, ['Employee ID', 'Employee name', 'Department', 'Employment status', 'Leave category', 'Beginning balance', 'Earned', 'Used', 'Adjustments', 'Available']);
                 $this->filteredCreditQuery($request)
                     ->with(['employee.department', 'leaveType'])
                     ->when($report === 'terminal', fn ($query) => $query->whereHas('employee', fn ($employee) => $employee->where('employment_status', '!=', 'Active')))
                     ->orderBy('id')
                     ->chunk(200, function ($credits) use ($output): void {
                         foreach ($credits as $credit) {
-                            fputcsv($output, [
+                            $this->writeCsvRow($output, [
                                 $credit->employee->employee_no,
                                 $credit->employee->full_name,
                                 $credit->employee->department?->name ?? 'Department not assigned',
@@ -122,7 +124,7 @@ class ReportController extends Controller
                         }
                     });
             } elseif (in_array($report, ['ledger', 'accrual'], true)) {
-                fputcsv($output, ['Employee ID', 'Employee name', 'Department', 'Leave category', 'Transaction type', 'Effective date', 'Accrual month', 'Amount', 'Previous balance', 'New balance', 'Related application', 'Remarks']);
+                $this->writeCsvRow($output, ['Employee ID', 'Employee name', 'Department', 'Leave category', 'Transaction type', 'Effective date', 'Accrual month', 'Amount', 'Previous balance', 'New balance', 'Related application', 'Remarks']);
                 $transactions = LeaveCreditTransaction::query()
                     ->with(['leaveCredit.employee.department', 'leaveCredit.leaveType'])
                     ->whereHas('leaveCredit', fn ($credits) => $this->applyCreditFilters($credits, $request))
@@ -134,7 +136,7 @@ class ReportController extends Controller
                 $transactions->chunk(200, function ($items) use ($output): void {
                     foreach ($items as $transaction) {
                         $credit = $transaction->leaveCredit;
-                        fputcsv($output, [
+                        $this->writeCsvRow($output, [
                             $credit->employee->employee_no,
                             $credit->employee->full_name,
                             $credit->employee->department?->name ?? 'Department not assigned',
@@ -151,7 +153,7 @@ class ReportController extends Controller
                     }
                 });
             } else {
-                fputcsv($output, ['Application ID', 'Employee ID', 'Employee name', 'Department', 'Employment status', 'Leave category', 'Start date', 'End date', 'Working days', 'Status', 'Filed date', 'Requested credit days', 'Reason']);
+                $this->writeCsvRow($output, ['Application ID', 'Employee ID', 'Employee name', 'Department', 'Employment status', 'Leave category', 'Start date', 'End date', 'Working days', 'Status', 'Filed date', 'Requested credit days', 'Reason']);
                 $applications = $this->leaveQuery($request, $from, $to)
                     ->with(['employee.department', 'leaveType'])
                     ->when($report === 'special', fn ($query) => $query->whereHas('leaveType', fn ($types) => $types->whereNotIn('code', ['VACATION', 'SICK', 'OTHER', 'WELLNESS', 'MONETIZATION', 'TERMINAL'])))
@@ -161,7 +163,7 @@ class ReportController extends Controller
                     ->orderBy('created_at');
                 $applications->chunk(200, function ($items) use ($output): void {
                     foreach ($items as $application) {
-                        fputcsv($output, [
+                        $this->writeCsvRow($output, [
                             $application->id,
                             $application->employee->employee_no,
                             $application->employee->full_name,
@@ -181,6 +183,19 @@ class ReportController extends Controller
             }
             fclose($output);
         }, $file, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    private function writeCsvRow($output, array $fields): void
+    {
+        fputcsv($output, array_map(function ($value) {
+            if (! is_string($value) || is_numeric($value)) {
+                return $value;
+            }
+
+            return preg_match('/\A[\x00-\x20]*[=+\-@]/', $value) === 1
+                ? "'".$value
+                : $value;
+        }, $fields));
     }
 
     private function filteredCreditQuery(Request $request): Builder
